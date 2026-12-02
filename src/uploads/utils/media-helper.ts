@@ -232,7 +232,6 @@ export function toRelativeMediaPath(pathOrUrl: unknown, configService?: ConfigSe
 const RE_UPLOAD_PREFIXES = /^\/(?:(?:image|video|raw)\/upload\/)+/i;
 const RE_TRANSFORMATIONS = /^\/(?:[a-z]{1,4}_[a-zA-Z0-9_.-]+(?:,[a-z]{1,4}_[a-zA-Z0-9_.-]+)*\/)+/i;
 const RE_VERSION = /^\/v\d+\//i;
-const RE_LEGACY_IPS_ROOTS = /^\/(?:ips-edu|ips-education|ips-school)\/(?:assets\/)?/i;
 const RE_CUSTOM_ASSETS = /^\/[a-zA-Z0-9_-]+\/assets\//i;
 const RE_DOUBLE_ASSETS = /^\/assets\/assets\//i;
 const RE_SINGLE_ASSETS = /^\/assets\//i;
@@ -284,11 +283,15 @@ export function toFullMediaUrl(
 
   let prefix = '/image/upload';
   const lowerMime = (mimeType || '').toLowerCase();
-  if (lowerMime.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(path)) {
+  if (
+    lowerMime.startsWith('video/') ||
+    lowerMime.startsWith('audio/') ||
+    /\.(mp4|webm|mov|avi|mkv|m4v|mp3|wav|ogg|m4a|aac|flac)$/i.test(path)
+  ) {
     prefix = '/video/upload';
   } else if (
     lowerMime.startsWith('raw/') ||
-    /\.(doc|docx|xls|xlsx|zip|csv|txt)$/i.test(path)
+    /\.(doc|docx|xls|xlsx|ppt|pptx|zip|rar|7z|csv|txt|rtf|odt|ods)$/i.test(path)
   ) {
     prefix = '/raw/upload';
   } else if (lowerMime.includes('pdf') || /\.pdf$/i.test(path)) {
@@ -297,7 +300,7 @@ export function toFullMediaUrl(
 
   let cleanPath = path.replace(/^https?:\/\/[^\/]+/i, '');
 
-  if (cleanPath.includes('upload') || cleanPath.includes('assets') || cleanPath.includes('ips-') || /^\/v\d+\//i.test(cleanPath)) {
+  if (cleanPath.includes('upload') || cleanPath.includes('assets') || /^\/v\d+\//i.test(cleanPath)) {
     const escapedRoot = rootPath ? rootPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
     const rootRegex = new RegExp(`^\\/${escapedRoot}\\/`, 'i');
 
@@ -306,7 +309,6 @@ export function toFullMediaUrl(
       .replace(RE_TRANSFORMATIONS, '/')
       .replace(RE_VERSION, '/')
       .replace(rootRegex, '/')
-      .replace(RE_LEGACY_IPS_ROOTS, '/')
       .replace(RE_CUSTOM_ASSETS, '/')
       .replace(RE_DOUBLE_ASSETS, '/')
       .replace(RE_SINGLE_ASSETS, '/');
@@ -334,7 +336,7 @@ export function toFullMediaUrl(
 
 export const buildCloudinaryMediaUrl = toFullMediaUrl;
 
-const MEDIA_FILE_EXTENSIONS = /\.(png|jpg|jpeg|gif|webp|svg|pdf|mp4|webm|mov|doc|docx|xls|xlsx|csv|zip)$/i;
+const MEDIA_FILE_EXTENSIONS = /\.(png|jpg|jpeg|gif|webp|svg|bmp|ico|avif|tiff?|heic|heif|pdf|mp4|webm|mov|avi|mkv|m4v|mp3|wav|ogg|m4a|aac|flac|doc|docx|xls|xlsx|ppt|pptx|csv|txt|rtf|zip|rar|7z)$/i;
 const PAGE_ROUTE_PATTERNS = /^\/(about|academics|admissions|contact|news|gallery|press-release|facilities|careers|rules|privacy|terms|home|campus|fees|schedule|student|staff|parent|notice|#)/i;
 const MEDIA_PROPERTY_KEYS = new Set([
   'fileUrl', 'avatar', 'avatarUrl', 'profileImageUrl', 'marksheetUrl',
@@ -423,7 +425,7 @@ export function transformMediaPathsToFull<T>(
     const trimmed = obj.trim();
 
     if (parentKey && LINK_PROPERTY_KEYS.has(parentKey)) {
-      if (!trimmed.includes('res.cloudinary.com') && !trimmed.startsWith('/Settings/') && !trimmed.startsWith('/assets/Settings/')) {
+      if (!trimmed.includes('res.cloudinary.com')) {
         return trimmed as unknown as T;
       }
     }
@@ -451,18 +453,16 @@ export function transformMediaPathsToFull<T>(
 
     if (trimmed.startsWith('/')) {
       const rootFolder = getCloudinaryRootFolder(configService);
+      const lowerTrimmed = trimmed.toLowerCase();
       const isMediaPrefix =
         (rootFolder && trimmed.startsWith(`/${rootFolder}`)) ||
-        trimmed.startsWith('/assets') ||
-        trimmed.startsWith('/Gallery') ||
-        trimmed.startsWith('/Album') ||
-        trimmed.startsWith('/Documents') ||
-        trimmed.startsWith('/Settings') ||
-        trimmed.startsWith('/Videos') ||
-        trimmed.startsWith('/PressRelease') ||
-        trimmed.startsWith('/Review') ||
-        trimmed.startsWith('/Others') ||
-        trimmed.startsWith('/others') ||
+        lowerTrimmed.startsWith('/assets') ||
+        lowerTrimmed.startsWith('/images/') ||
+        lowerTrimmed.startsWith('/pdfs/') ||
+        lowerTrimmed.startsWith('/videos/') ||
+        lowerTrimmed.startsWith('/audios/') ||
+        lowerTrimmed.startsWith('/documents/') ||
+        lowerTrimmed.startsWith('/others/') ||
         trimmed.startsWith('/image/upload') ||
         trimmed.startsWith('/video/upload') ||
         trimmed.startsWith('/raw/upload') ||

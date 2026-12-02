@@ -16,7 +16,6 @@ import { UploadsService } from './uploads.service';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ApiTags, ApiConsumes, ApiBody, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
-import { getCloudinaryRootFolder } from './utils';
 import type { MulterFile } from '../common/interfaces/multer.interface';
 
 @ApiTags('Uploads')
@@ -27,7 +26,7 @@ export class UploadsController {
   @Post()
   @ApiBearerAuth('JWT-auth')
   @UseGuards(JwtAuthGuard)
-  @ApiOperation({ summary: 'Upload file to S3 / Local storage and record in media gallery' })
+  @ApiOperation({ summary: 'Upload file to Cloudinary under extension-based directory' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -37,9 +36,8 @@ export class UploadsController {
           type: 'string',
           format: 'binary',
         },
-        album: { type: 'string', nullable: true },
+        eventType: { type: 'string', nullable: true },
         folder: { type: 'string', nullable: true },
-        directory: { type: 'string', nullable: true },
         altText: { type: 'string', nullable: true },
       },
     },
@@ -47,16 +45,18 @@ export class UploadsController {
   @UseInterceptors(FileInterceptor('file'))
   upload(
     @UploadedFile() file: MulterFile,
+    @Body('eventType') eventType?: string,
     @Body('album') album?: string,
     @Body('folder') folder?: string,
     @Body('directory') directory?: string,
     @Body('altText') altText?: string,
     @Query('folder') queryFolder?: string,
+    @Query('eventType') queryEventType?: string,
     @Query('album') queryAlbum?: string,
   ) {
     const targetFolder = (folder || directory || queryFolder || '').trim();
-    const targetAlbum = (album || queryAlbum || '').trim() || undefined;
-    return this.uploadsService.upload(file, targetAlbum, altText, targetFolder || undefined);
+    const targetEventType = (eventType || queryEventType || album || queryAlbum || '').trim() || undefined;
+    return this.uploadsService.upload(file, targetEventType, altText, targetFolder || undefined);
   }
 
   @Post('public')
@@ -65,22 +65,20 @@ export class UploadsController {
   @UseInterceptors(FileInterceptor('file'))
   publicUpload(
     @UploadedFile() file: MulterFile,
+    @Body('eventType') eventType?: string,
     @Body('album') album?: string,
     @Body('folder') folder?: string,
     @Body('altText') altText?: string,
     @Query('folder') queryFolder?: string,
+    @Query('eventType') queryEventType?: string,
     @Query('album') queryAlbum?: string,
   ) {
-    const rootFolder = getCloudinaryRootFolder();
-    const defaultFolder = rootFolder.toLowerCase().endsWith('/assets')
-      ? `${rootFolder}/Documents/Admission`
-      : `${rootFolder}/assets/Documents/Admission`;
-    const resolvedFolder = (folder || queryFolder || '').trim() || defaultFolder;
-    const resolvedAlbum = (album || queryAlbum || '').trim() || 'AdmissionDocuments';
+    const resolvedFolder = (folder || queryFolder || '').trim() || undefined;
+    const resolvedEventType = (eventType || queryEventType || album || queryAlbum || '').trim() || undefined;
 
     return this.uploadsService.upload(
       file,
-      resolvedAlbum,
+      resolvedEventType,
       altText,
       resolvedFolder,
     );
@@ -95,8 +93,9 @@ export class UploadsController {
 
   @Get('storage')
   @ApiOperation({ summary: 'Get Cloudinary storage usage, plan, remaining limits, credits, and metrics' })
-  getStorageUsage() {
-    return this.uploadsService.getStorageUsage();
+  @ApiQuery({ name: 'refresh', required: false, type: String, description: 'Pass true to bypass cache and fetch live metrics' })
+  getStorageUsage(@Query('refresh') refresh?: string) {
+    return this.uploadsService.getStorageUsage(refresh === 'true');
   }
 
   @Get()
