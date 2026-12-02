@@ -160,62 +160,122 @@ export class CloudinaryStorageStrategy implements IStorageStrategy {
       }
 
       let cleanKey = decodeURIComponent(key).trim();
-      if (cleanKey.includes('/upload/')) {
+      const hadUploadSegment = cleanKey.includes('/upload/');
+      if (hadUploadSegment) {
         cleanKey = cleanKey.split('/upload/')[1] || cleanKey;
       }
+      if (hadUploadSegment) {
+        cleanKey = cleanKey.replace(
+          /^(?:(?:[a-z]{1,3}_[a-zA-Z0-9_.:-]+(?:,[a-z]{1,3}_[a-zA-Z0-9_.:-]+)*)\/)+/i,
+          '',
+        );
+      }
       cleanKey = cleanKey
-        .replace(/^(?:(?:[a-z]{1,4}_[a-zA-Z0-9_.-]+(?:,[a-z]{1,4}_[a-zA-Z0-9_.-]+)*)\/)+/i, '')
         .replace(/^v\d+\//i, '')
         .split('?')[0]
         .split('#')[0]
         .replace(/^\/+/, '');
 
-      const rootFolder = getCloudinaryRootFolder(this.configService);
-      const rootClean = rootFolder.replace(/^\/+|\/+$/g, '');
-      const strippedClean = rootClean
-        ? cleanKey.replace(new RegExp(`^${rootClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/`, 'i'), '')
+      if (!cleanKey) {
+        return false;
+      }
+
+      const rootClean = getCloudinaryRootFolder(this.configService).replace(/^\/+|\/+$/g, '');
+      const assetsPrefix = getCloudinaryAssetsPrefix(this.configService).replace(/^\/+|\/+$/g, '');
+
+      const escapedRoot = rootClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const strippedFromRoot = rootClean
+        ? cleanKey.replace(new RegExp(`^${escapedRoot}\\/`, 'i'), '')
         : cleanKey;
+      const strippedFromAssets = strippedFromRoot.replace(/^assets\//i, '').replace(/^\/+/, '');
 
-      const candidates = Array.from(new Set([
-        cleanKey,
-        cleanKey.replace(/\.[a-zA-Z0-9]+$/, ''),
-        rootClean ? `${rootClean}/${strippedClean}`.replace(/\/+/g, '/') : cleanKey,
-        rootClean ? `${rootClean}/${strippedClean}`.replace(/\/+/g, '/').replace(/\.[a-zA-Z0-9]+$/, '') : cleanKey,
-        strippedClean,
-        strippedClean.replace(/\.[a-zA-Z0-9]+$/, ''),
-      ])).filter(Boolean);
+      const withExtCandidates = Array.from(
+        new Set(
+          [
+            cleanKey,
+            assetsPrefix && strippedFromAssets ? `${assetsPrefix}/${strippedFromAssets}` : '',
+            rootClean && strippedFromRoot ? `${rootClean}/${strippedFromRoot}` : '',
+            strippedFromAssets,
+          ]
+            .map((v) => v.replace(/\/+/g, '/').replace(/^\/+|\/+$/g, ''))
+            .filter(Boolean),
+        ),
+      );
 
-      const auth = Buffer.from(`${apiKey}:${apiSecret}`).toString('base64');
+      const noExtCandidates = Array.from(
+        new Set(
+          withExtCandidates
+            .map((v) => v.replace(/\.[a-zA-Z0-9]{1,8}$/, ''))
+            .filter(Boolean),
+        ),
+      );
+
       const isRawDocExt = /\.(docx?|xlsx?|zip|rar|7z|pptx?|txt|csv|rtf|odt|ods|odp)$/i.test(cleanKey);
       const isPdfExt = /\.pdf$/i.test(cleanKey);
+      const isVideoExt = /\.(mp4|webm|mov|avi|mkv|m4v|mp3|wav|ogg|m4a|aac|flac)$/i.test(cleanKey);
       const resourceTypes: Array<'raw' | 'image' | 'video'> = isRawDocExt
         ? ['raw', 'image', 'video']
-        : isPdfExt
-          ? ['image', 'raw', 'video']
-          : ['image', 'video', 'raw'];
+        : isVideoExt
+          ? ['video', 'image', 'raw']
+          : isPdfExt
+            ? ['image', 'raw', 'video']
+            : ['image', 'video', 'raw'];
 
-      for (const candidate of candidates) {
-        for (const rt of resourceTypes) {
+      for (const rt of resourceTypes) {
+        const orderedCandidates =
+          rt === 'raw'
+            ? Array.from(new Set([...withExtCandidates, ...noExtCandidates]))
+            : Array.from(new Set([...noExtCandidates, ...withExtCandidates]));
+
+        for (const candidate of orderedCandidates) {
           try {
+            const timestamp = Math.floor(Date.now() / 1000);
+            const paramsToSign: Record<string, string> = {
+              invalidate: 'true',
+              public_id: candidate,
+              timestamp: String(timestamp),
+            };
+            const signString =
+              Object.keys(paramsToSign)
+                .sort()
+                .map((k) => `${k}=${paramsToSign[k]}`)
+                .join('&') + apiSecret;
+            const signature = crypto.createHash('sha1').update(signString).digest('hex');
+
+            const body = new URLSearchParams({
+              public_id: candidate,
+              api_key: apiKey,
+              timestamp: String(timestamp),
+              signature,
+              invalidate: 'true',
+            });
+
             const endpoint = `https://api.cloudinary.com/v1_1/${cloudName}/${rt}/destroy`;
             const res = await fetch(endpoint, {
               method: 'POST',
               headers: {
-                Authorization: `Basic ${auth}`,
-                'Content-Type': 'application/json',
+                'Content-Type': 'application/x-www-form-urlencoded',
               },
-              body: JSON.stringify({ public_id: candidate }),
+              body: body.toString(),
             });
             const data = await res.json();
             if (data?.result === 'ok' || data?.result === 'deleted') {
               this.logger.log(`Cloudinary asset destroyed: [${cloudName}] ${candidate} (${rt})`);
               return true;
             }
-          } catch {
-            // continue
+            if (data?.error) {
+              this.logger.warn(
+                `Cloudinary destroy error for [${cloudName}] ${candidate} (${rt}): ${data.error.message || JSON.stringify(data.error)}`,
+              );
+            }
+          } catch (err: any) {
+            this.logger.warn(
+              `Cloudinary destroy request failed for [${cloudName}] ${candidate} (${rt}): ${err?.message || err}`,
+            );
           }
         }
       }
+      this.logger.warn(`Cloudinary asset not found for deletion: [${cloudName}] ${cleanKey}`);
       return false;
     } catch (err) {
       this.logger.error(`Error deleting Cloudinary asset ${key}`, err);
