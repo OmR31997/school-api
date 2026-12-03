@@ -296,4 +296,128 @@ describe('GalleryService', () => {
       { eventType: /^Staff$/i },
     );
   });
+
+  it('returns only Cloudinary assets missing from gallery DB when eventType=Abandon', async () => {
+    (galleryRepository as any).findAllFileUrls = jest.fn().mockResolvedValue([
+      '/images/existing-in-gallery.jpg',
+      'https://res.cloudinary.com/demo/image/upload/v123/ips-education/assets/Settings/Home/1.jpg',
+    ]);
+
+    uploadsService.getCloudinaryResources.mockResolvedValue([
+      {
+        id: 'ips-education/assets/images/existing-in-gallery',
+        url: 'https://res.cloudinary.com/demo/image/upload/v123/ips-education/assets/images/existing-in-gallery.jpg',
+        title: 'existing-in-gallery',
+        category: 'images',
+        directory: 'images',
+        resourceType: 'image',
+        format: 'jpg',
+        bytes: 1024,
+        createdAt: '2026-10-01T00:00:00Z',
+      },
+      {
+        id: 'ips-education/assets/Settings/Home/1',
+        url: 'https://res.cloudinary.com/demo/image/upload/v123/ips-education/assets/Settings/Home/1.jpg',
+        title: '1',
+        category: 'images',
+        directory: 'images',
+        resourceType: 'image',
+        format: 'jpg',
+        bytes: 2048,
+        createdAt: '2026-10-02T00:00:00Z',
+      },
+      {
+        id: 'ips-education/assets/images/orphan-image',
+        url: 'https://res.cloudinary.com/demo/image/upload/v123/ips-education/assets/images/orphan-image.jpg',
+        title: 'orphan-image',
+        category: 'images',
+        directory: 'images',
+        resourceType: 'image',
+        format: 'jpg',
+        bytes: 4096,
+        createdAt: '2026-10-03T00:00:00Z',
+      },
+      {
+        id: 'ips-education/assets/pdfs/orphan-doc.pdf',
+        url: 'https://res.cloudinary.com/demo/image/upload/v123/ips-education/assets/pdfs/orphan-doc.pdf',
+        title: 'orphan-doc.pdf',
+        category: 'pdfs',
+        directory: 'pdfs',
+        resourceType: 'image',
+        format: 'pdf',
+        bytes: 8192,
+        createdAt: '2026-10-04T00:00:00Z',
+      },
+    ]);
+
+    const res: any = await service.findAll({ page: 1, limit: 10 }, 'Abandon');
+
+    expect(uploadsService.getCloudinaryResources).toHaveBeenCalledTimes(1);
+    expect(res.total).toBe(2);
+    expect(res.items).toHaveLength(2);
+    expect(res.items.map((item: any) => item.cloudinaryPublicId)).toEqual([
+      'ips-education/assets/pdfs/orphan-doc.pdf',
+      'ips-education/assets/images/orphan-image',
+    ]);
+    expect(res.items[0].isAbandoned).toBe(true);
+    expect(res.items[0].source).toBe('cloudinary');
+    expect(res.items[0].id).toMatch(/^cdn-/);
+  });
+
+  it('supports search and pagination for Abandon filter', async () => {
+    (galleryRepository as any).findAllFileUrls = jest.fn().mockResolvedValue([]);
+    uploadsService.getCloudinaryResources.mockResolvedValue([
+      {
+        id: 'ips-education/assets/images/alpha',
+        url: 'https://res.cloudinary.com/demo/image/upload/v1/assets/images/alpha.jpg',
+        title: 'alpha',
+        directory: 'images',
+        resourceType: 'image',
+        format: 'jpg',
+        bytes: 100,
+        createdAt: '2026-10-01T00:00:00Z',
+      },
+      {
+        id: 'ips-education/assets/images/beta',
+        url: 'https://res.cloudinary.com/demo/image/upload/v1/assets/images/beta.jpg',
+        title: 'beta',
+        directory: 'images',
+        resourceType: 'image',
+        format: 'jpg',
+        bytes: 200,
+        createdAt: '2026-10-02T00:00:00Z',
+      },
+    ]);
+
+    const res: any = await service.findAll(
+      { page: 1, limit: 10, search: 'beta' },
+      'Abandon',
+    );
+
+    expect(res.total).toBe(1);
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].eventName).toBe('beta');
+  });
+
+  it('deletes abandoned Cloudinary assets without deleting unrelated gallery docs on partial filename match', async () => {
+    galleryRepository.findAll.mockResolvedValueOnce({
+      items: [
+        {
+          _id: 'unrelated-doc',
+          fileUrl: ['/images/21.jpg'],
+        },
+      ],
+      total: 1,
+    });
+
+    const targetId = 'cdn-https://res.cloudinary.com/demo/image/upload/v1/assets/images/1.jpg';
+    const res = await service.remove(targetId);
+
+    expect(galleryRepository.delete).not.toHaveBeenCalled();
+    expect(uploadsService.deleteFileByUrl).toHaveBeenCalledWith(
+      'https://res.cloudinary.com/demo/image/upload/v1/assets/images/1.jpg',
+      true,
+    );
+    expect(res).toEqual({ deleted: true, id: targetId });
+  });
 });

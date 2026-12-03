@@ -239,14 +239,30 @@ export class SchoolSettingsService implements OnModuleInit {
 
     const setOps: Record<string, any> = {};
     const touchedKeys: string[] = [];
+    let needsHomeArray = false;
 
     for (const [key, val] of Object.entries(payload)) {
       const sanitizedVal = transformMediaUrlsToRelative(val);
-      const { mongoPath, canonicalKey } = this.resolveSectionPath(key);
+      const { mongoPath, isHomeSection, canonicalKey } = this.resolveSectionPath(key);
+      if (isHomeSection || mongoPath.startsWith('value.home.0.')) {
+        needsHomeArray = true;
+      }
       setOps[mongoPath] = sanitizedVal;
       touchedKeys.push(canonicalKey, key);
       if (['header', 'footer', 'whatsapp', 'popupBanner'].includes(canonicalKey)) {
         setOps[`value.home.0.identity.${canonicalKey}`] = sanitizedVal;
+        needsHomeArray = true;
+      }
+    }
+
+    if (needsHomeArray) {
+      const active = await this.schoolSettingRepository.findActive();
+      const currentVal = active?.value && typeof active.value === 'object' ? active.value : {};
+      if (!Array.isArray(currentVal.home) || currentVal.home.length === 0) {
+        const nextHome = Array.isArray(currentVal.home) && currentVal.home.length > 0 ? currentVal.home : [{}];
+        await this.schoolSettingRepository.updatePartialByKey('site_datasource', {
+          'value.home': nextHome,
+        });
       }
     }
 

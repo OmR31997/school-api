@@ -39,6 +39,20 @@ function cleanAssetPath(url: string): string {
   return typeof rel === 'string' ? rel : url;
 }
 
+function normalizeRelativeAssetPath(url: string): string {
+  if (!url || typeof url !== 'string') return '';
+  let str = url.trim();
+  try {
+    str = decodeURIComponent(str);
+  } catch {}
+  str = str.split('?')[0].split('#')[0];
+  const rel = cleanAssetPath(str);
+  return String(rel || str)
+    .trim()
+    .toLowerCase()
+    .replace(/^\/+/, '');
+}
+
 export function getCanonicalAssetKey(url: string): string {
   if (!url || typeof url !== 'string') return '';
   let str = url.trim().toLowerCase();
@@ -179,13 +193,19 @@ export class GalleryService {
     }
   }
 
-  async findAll(queryDto: PaginationQueryDto = {}, eventType?: string, isPublished?: string) {
+  async findAll(
+    queryDto: PaginationQueryDto = {},
+    eventType?: string,
+    isPublished?: string,
+    filterKeyParam?: string,
+    filterValueParam?: string,
+  ) {
     const page = Math.max(1, Number(queryDto.page) || 1);
     const limit = Math.max(1, Math.min(500, Number(queryDto.limit) || 10));
     const search = (queryDto.search || '').trim();
 
-    const filterKey = String((queryDto as any).filterKey || '').trim().toLowerCase();
-    const filterValue = String((queryDto as any).filterValue || '').trim();
+    const filterKey = String(filterKeyParam || (queryDto as any).filterKey || '').trim().toLowerCase();
+    const filterValue = String(filterValueParam || (queryDto as any).filterValue || '').trim();
 
     let activeEventType = (eventType || (queryDto as any).eventType || '').trim();
     if (!activeEventType && filterKey === 'eventtype' && filterValue) {
@@ -203,10 +223,34 @@ export class GalleryService {
           : filterKey === 'ispublished'
             ? filterValue
             : undefined;
-    const publishedState = parsePublishedFilter(rawPublishedParam);
+    const rawPublishedLower = String(rawPublishedParam || '').trim().toLowerCase();
+    const isAbandonFilter =
+      rawPublishedLower === 'abandon' ||
+      rawPublishedLower === 'abandoned' ||
+      activeEventType.toLowerCase() === 'abandon' ||
+      activeEventType.toLowerCase() === 'abandoned';
 
     const sortBy = queryDto.sortBy || 'createdAt';
     const sortOrder = String(queryDto.sortOrder || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
+
+    if (isAbandonFilter) {
+      return this.findAbandonedCloudinaryAssets({
+        page,
+        limit,
+        search,
+        eventType:
+          activeEventType &&
+          activeEventType.toLowerCase() !== 'all' &&
+          activeEventType.toLowerCase() !== 'abandon' &&
+          activeEventType.toLowerCase() !== 'abandoned'
+            ? activeEventType
+            : undefined,
+        sortBy,
+        sortOrder,
+      });
+    }
+
+    const publishedState = parsePublishedFilter(rawPublishedParam);
 
     const cacheKey = `gallery_list_${page}_${limit}_${activeEventType}_${publishedState ?? 'all'}_${search}_${sortBy}_${sortOrder}`;
     try {
@@ -280,6 +324,159 @@ export class GalleryService {
     return result;
   }
 
+  private async getAllGalleryAssetKeys(): Promise<Set<string>> {
+    const keys = new Set<string>();
+    const addUrl = (rawUrl: unknown) => {
+      if (typeof rawUrl !== 'string' || !rawUrl.trim()) return;
+      const rel = normalizeRelativeAssetPath(rawUrl);
+      const canon = getCanonicalAssetKey(rawUrl);
+      if (rel) keys.add(rel);
+      if (canon) keys.add(canon);
+    };
+
+    if (typeof (this.galleryRepository as any).findAllFileUrls === 'function') {
+      const urls = await this.galleryRepository.findAllFileUrls();
+      for (const u of urls) {
+        addUrl(u);
+      }
+      return keys;
+    }
+
+    const fallback = await this.galleryRepository.findAll({ page: 1, limit: 1000 });
+    const docs = fallback.items || (fallback as any).data || [];
+    for (const doc of docs) {
+      const fileUrls = Array.isArray((doc as any).fileUrl)
+        ? (doc as any).fileUrl
+        : typeof (doc as any).fileUrl === 'string'
+          ? [(doc as any).fileUrl]
+          : [];
+      for (const u of fileUrls) {
+        addUrl(u);
+      }
+    }
+    return keys;
+  }
+
+  private async findAbandonedCloudinaryAssets(params: {
+    page: number;
+    limit: number;
+    search: string;
+    eventType?: string;
+    sortBy: string;
+    sortOrder: 'asc' | 'desc';
+  }) {
+    const { page, limit, search, eventType, sortBy, sortOrder } = params;
+    const cacheKey = `gallery_abandon_${page}_${limit}_${eventType || 'all'}_${search}_${sortBy}_${sortOrder}`;
+    try {
+      const cached = await this.cacheManager.get(cacheKey);
+      if (cached) return cached;
+    } catch {
+      // ignore
+    }
+
+    const [cdnResources, galleryKeys] = await Promise.all([
+      this.uploadsService.getCloudinaryResources(),
+      this.getAllGalleryAssetKeys(),
+    ]);
+
+    const seenKeys = new Set<string>();
+    let abandoned = (Array.isArray(cdnResources) ? cdnResources : [])
+      .filter((res: any) => {
+        const resUrl = typeof res?.url === 'string' ? res.url : '';
+        if (!resUrl) return false;
+        const rel = normalizeRelativeAssetPath(resUrl);
+        const canon = getCanonicalAssetKey(resUrl);
+        if ((rel && galleryKeys.has(rel)) || (canon && galleryKeys.has(canon))) {
+          return false;
+        }
+        const dedupKey = rel || canon || resUrl;
+        if (seenKeys.has(dedupKey)) return false;
+        seenKeys.add(dedupKey);
+        return true;
+      })
+      .map((res: any) => {
+        const rawDir = String(res.directory || res.category || 'Others').trim();
+        const eventTypeLabel = rawDir
+          ? rawDir.toLowerCase() === 'pdfs'
+            ? 'PDFs'
+            : rawDir.charAt(0).toUpperCase() + rawDir.slice(1)
+          : 'Others';
+        const assetId = `cdn-${res.url || res.id}`;
+        return {
+          id: assetId,
+          _id: assetId,
+          cloudinaryPublicId: res.id,
+          eventName: res.title || 'Cloudinary Asset',
+          eventType: eventTypeLabel,
+          fileUrl: [res.url],
+          isPublished: false,
+          isAbandoned: true,
+          source: 'cloudinary',
+          resourceType: res.resourceType,
+          format: res.format,
+          bytes: res.bytes,
+          createdAt: res.createdAt || null,
+          updatedAt: res.createdAt || null,
+        };
+      });
+
+    if (eventType) {
+      const targetType = eventType.toLowerCase();
+      abandoned = abandoned.filter(
+        (item) => String(item.eventType || '').toLowerCase() === targetType,
+      );
+    }
+
+    if (search) {
+      const q = search.toLowerCase();
+      abandoned = abandoned.filter(
+        (item) =>
+          String(item.eventName || '').toLowerCase().includes(q) ||
+          String(item.eventType || '').toLowerCase().includes(q) ||
+          String(item.cloudinaryPublicId || '').toLowerCase().includes(q) ||
+          String(item.fileUrl?.[0] || '').toLowerCase().includes(q),
+      );
+    }
+
+    const dir = sortOrder === 'asc' ? 1 : -1;
+    abandoned.sort((a: any, b: any) => {
+      if (sortBy === 'eventName' || sortBy === 'eventType') {
+        return String(a[sortBy] || '').localeCompare(String(b[sortBy] || '')) * dir;
+      }
+      if (sortBy === 'bytes') {
+        return ((Number(a.bytes) || 0) - (Number(b.bytes) || 0)) * dir;
+      }
+      const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return (timeA - timeB) * dir;
+    });
+
+    const total = abandoned.length;
+    const totalPages = Math.ceil(total / limit) || 1;
+    const safePage = Math.min(page, totalPages);
+    const start = (safePage - 1) * limit;
+    const items = abandoned.slice(start, start + limit);
+
+    const result = {
+      items,
+      total,
+      page: safePage,
+      limit,
+      totalPages,
+      hasNextPage: safePage < totalPages,
+      hasPrevPage: safePage > 1,
+    };
+
+    try {
+      this.cacheKeys.add(cacheKey);
+      await this.cacheManager.set(cacheKey, result, 60 * 1000);
+    } catch {
+      // ignore
+    }
+
+    return result;
+  }
+
   async findOne(id: string) {
     const item = await this.galleryRepository.findById(id);
     if (item) {
@@ -331,7 +528,9 @@ export class GalleryService {
     try {
       if (id.startsWith('cdn-') || id.includes('http') || id.includes('/')) {
         const targetUrl = id.replace(/^cdn-/, '');
-        const filename = targetUrl.split('/').pop() || '';
+        const targetRel = normalizeRelativeAssetPath(targetUrl);
+        const targetCanon = getCanonicalAssetKey(targetUrl);
+        const filename = targetUrl.split('/').pop()?.split('?')[0] || '';
         const searchConditions: any[] = [{ fileUrl: targetUrl }, { fileUrl: `/${targetUrl}` }];
         if (filename) {
           searchConditions.push({
@@ -340,13 +539,21 @@ export class GalleryService {
         }
 
         const existing = await this.galleryRepository.findAll(
-          { page: 1, limit: 10 },
+          { page: 1, limit: 20 },
           [],
           { $or: searchConditions },
         );
         const items = existing.items || (existing as any).data || [];
 
         for (const doc of items) {
+          const docUrls: string[] = Array.isArray((doc as any).fileUrl) ? (doc as any).fileUrl : [];
+          const hasExactMatch = docUrls.some((u) => {
+            const rel = normalizeRelativeAssetPath(u);
+            const canon = getCanonicalAssetKey(u);
+            return (targetRel && rel === targetRel) || (targetCanon && canon === targetCanon);
+          });
+          if (!hasExactMatch) continue;
+
           const docId = (doc as any)._id || (doc as any).id;
           if (docId) {
             try {
@@ -355,8 +562,8 @@ export class GalleryService {
           }
         }
 
-        await this.uploadsService.deleteFileByUrl(targetUrl, true);
-        return { deleted: true, id };
+        const deleted = await this.uploadsService.deleteFileByUrl(targetUrl, true);
+        return { deleted, id };
       }
 
       try {

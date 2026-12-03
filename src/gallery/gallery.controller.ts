@@ -32,14 +32,16 @@ export class GalleryController {
 
   @Get()
   @ApiOperation({ summary: 'List gallery items with pagination, eventType, and published filter' })
-  @ApiQuery({ name: 'eventType', required: false, description: 'Filter gallery by event type' })
+  @ApiQuery({ name: 'eventType', required: false, description: 'Filter gallery by event type (or Abandon for unlinked Cloudinary assets)' })
   @ApiQuery({ name: 'isPublished', required: false, description: 'Filter gallery by published status (true/false)' })
   findAll(
     @Query() queryDto: PaginationQueryDto = {},
     @Query('eventType') eventType?: string,
     @Query('isPublished') isPublished?: string,
+    @Query('filterKey') filterKey?: string,
+    @Query('filterValue') filterValue?: string,
   ) {
-    return this.galleryService.findAll(queryDto, eventType, isPublished);
+    return this.galleryService.findAll(queryDto, eventType, isPublished, filterKey, filterValue);
   }
 
   @Get('published')
