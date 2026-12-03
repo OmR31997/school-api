@@ -44,8 +44,6 @@ export class UpdatePartialSettingDto {
     description: 'School branding & logo configuration',
     example: {
       logoUrl: 'https://res.cloudinary.com/ctpyyyuj/image/upload/f_auto,q_auto/ips-education/assets/Settings/Logos/IPSLogo.png',
-      secondaryLogoUrl: 'https://res.cloudinary.com/ctpyyyuj/image/upload/f_auto,q_auto/ips-education/assets/Settings/Logos/file_dvxond.png',
-      showSecondaryLogo: false,
       logoText: 'Indian Public School',
       logoSubText: 'Learn · Lead · Inspire',
     },
@@ -126,16 +124,6 @@ export class UpdatePartialSettingDto {
   })
   @IsOptional()
   trust_board?: any;
-
-  @ApiPropertyOptional({
-    description: 'Academic partner settings',
-    example: {
-      title: 'CBSE New Delhi',
-      enabled: true,
-    },
-  })
-  @IsOptional()
-  academic_partner?: any;
 
   @ApiPropertyOptional({
     description: 'About Us page content',

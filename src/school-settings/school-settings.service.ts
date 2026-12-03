@@ -168,7 +168,6 @@ export class SchoolSettingsService implements OnModuleInit {
       popupBanner: { mongoPath: 'value.popupBanner', isHomeSection: false, canonicalKey: 'popupBanner' },
       certified_board: { mongoPath: 'value.certified_board', isHomeSection: false, canonicalKey: 'certified_board' },
       trust_board: { mongoPath: 'value.trust_board', isHomeSection: false, canonicalKey: 'trust_board' },
-      academic_partner: { mongoPath: 'value.academic_partner', isHomeSection: false, canonicalKey: 'academic_partner' },
       aboutUs: { mongoPath: 'value.aboutUs', isHomeSection: false, canonicalKey: 'aboutUs' },
 
       // Home sections

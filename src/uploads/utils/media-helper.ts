@@ -340,7 +340,8 @@ const MEDIA_FILE_EXTENSIONS = /\.(png|jpg|jpeg|gif|webp|svg|bmp|ico|avif|tiff?|h
 const PAGE_ROUTE_PATTERNS = /^\/(about|academics|admissions|contact|news|gallery|press-release|facilities|careers|rules|privacy|terms|home|campus|fees|schedule|student|staff|parent|notice|#)/i;
 const MEDIA_PROPERTY_KEYS = new Set([
   'fileUrl', 'avatar', 'avatarUrl', 'profileImageUrl', 'marksheetUrl',
-  'imageUrl', 'photo', 'logo', 'banner', 'attachment', 'attachmentUrl',
+  'imageUrl', 'photo', 'logo', 'logoUrl', 'badgeUrl',
+  'banner', 'attachment', 'attachmentUrl',
   'resume', 'file', 'heroImage', 'thumbnail', 'coverImage', 'mediaUrl', 'icon', 'src',
 ]);
 const LINK_PROPERTY_KEYS = new Set([
