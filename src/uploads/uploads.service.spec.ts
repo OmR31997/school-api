@@ -10,8 +10,17 @@ jest.mock('../gallery/gallery.repository', () => ({
   GalleryRepository: class {},
 }));
 
+jest.mock('../gallery/gallery.service', () => ({
+  GalleryService: class {},
+}));
+
+jest.mock('../auth/jwt-auth.guard', () => ({
+  JwtAuthGuard: class {},
+}));
+
 import { BadRequestException } from '@nestjs/common';
 import { UploadsService } from './uploads.service';
+import { UploadsController } from './uploads.controller';
 import { CloudinaryStorageStrategy } from './strategies/cloudinary-storage.strategy';
 import { MulterFile } from '../common/interfaces/multer.interface';
 import {
@@ -275,6 +284,137 @@ describe('UploadsService & Extension-Based Cloudinary Folders', () => {
       expect(cloudinaryStrategy.getUsage).toHaveBeenCalledWith(true);
       expect(usage.resources.total).toBe(0);
       expect(usage.storage.usedBytes).toBe(0);
+    });
+  });
+
+  describe('non-gallery image upload storage as Others', () => {
+    it('forces eventType to Others and stores gallery record when storeInGallery=true for non-gallery image uploads', async () => {
+      const galleryService = {
+        create: jest.fn().mockImplementation(async (payload) => ({
+          _id: 'gal-others-1',
+          ...payload,
+        })),
+      };
+      const serviceWithGallery = new UploadsService(
+        configService as any,
+        cloudinaryStrategy as any,
+        fileCompressorService as any,
+        galleryRepository as any,
+        cacheManager as any,
+        galleryService as any,
+      );
+
+      const imageFile = createMockFile(250 * 1024, 'image/png', 'quick_card_icon.png');
+      const result: any = await serviceWithGallery.upload(imageFile, 'Home', undefined, undefined, {
+        storeInGallery: true,
+      });
+
+      expect(galleryService.create).toHaveBeenCalledTimes(1);
+      expect(galleryService.create).toHaveBeenCalledWith({
+        eventName: 'Quick Card Icon',
+        eventType: 'Others',
+        fileUrl: ['/images/quick_card_icon.png'],
+        isPublished: true,
+      });
+      expect(result.eventType).toBe('Others');
+      expect(result.galleryRecord).toEqual(
+        expect.objectContaining({ _id: 'gal-others-1', eventType: 'Others' }),
+      );
+    });
+
+    it('still enforces 500 KB Student/Staff limit while storing valid image as Others when storeInGallery=true', async () => {
+      const galleryService = {
+        create: jest.fn().mockImplementation(async (payload) => ({
+          _id: 'gal-student-1',
+          ...payload,
+        })),
+      };
+      const serviceWithGallery = new UploadsService(
+        configService as any,
+        cloudinaryStrategy as any,
+        fileCompressorService as any,
+        galleryRepository as any,
+        cacheManager as any,
+        galleryService as any,
+      );
+
+      const oversizedAvatar = createMockFile(MAX_PROFILE_IMAGE_SIZE_BYTES + 1024, 'image/jpeg', 'avatar.jpg');
+      await expect(
+        serviceWithGallery.upload(oversizedAvatar, 'Others', undefined, 'Student', {
+          storeInGallery: true,
+        }),
+      ).rejects.toThrow(/500 KB/);
+      expect(galleryService.create).not.toHaveBeenCalled();
+
+      const validAvatar = createMockFile(200 * 1024, 'image/jpeg', 'student_photo.jpg');
+      const result: any = await serviceWithGallery.upload(validAvatar, 'Others', undefined, 'Student', {
+        storeInGallery: true,
+      });
+      expect(galleryService.create).toHaveBeenCalledWith({
+        eventName: 'Student Photo',
+        eventType: 'Others',
+        fileUrl: ['/images/student_photo.jpg'],
+        isPublished: true,
+      });
+      expect(result.eventType).toBe('Others');
+    });
+
+    it('does not auto-create an Others gallery record when upload originates from admin gallery page (source=gallery)', async () => {
+      const galleryService = {
+        create: jest.fn(),
+      };
+      const serviceWithGallery = new UploadsService(
+        configService as any,
+        cloudinaryStrategy as any,
+        fileCompressorService as any,
+        galleryRepository as any,
+        cacheManager as any,
+        galleryService as any,
+      );
+
+      const galleryFile = createMockFile(400 * 1024, 'image/jpeg', 'sports_day.jpg');
+      const result: any = await serviceWithGallery.upload(galleryFile, 'Sports', undefined, 'Sports', {
+        source: 'gallery',
+        fromGallery: true,
+        storeInGallery: false,
+      });
+
+      expect(galleryService.create).not.toHaveBeenCalled();
+      expect(result.eventType).toBe('Sports');
+      expect(result.galleryRecord).toBeUndefined();
+    });
+
+    it('routes UploadsController.upload with storeInGallery=true unless source=gallery', async () => {
+      const mockUploadsService = {
+        upload: jest.fn().mockResolvedValue({ url: 'https://cdn.example.com/a.jpg' }),
+      };
+      const controller = new UploadsController(mockUploadsService as any);
+      const imageFile = createMockFile(1024, 'image/jpeg', 'banner.jpg');
+
+      await controller.upload(imageFile, 'Home', undefined, undefined, undefined, undefined, undefined, undefined);
+      expect(mockUploadsService.upload).toHaveBeenLastCalledWith(
+        imageFile,
+        'Home',
+        undefined,
+        undefined,
+        expect.objectContaining({
+          fromGallery: false,
+          storeInGallery: true,
+        }),
+      );
+
+      await controller.upload(imageFile, 'Sports', undefined, 'Sports', undefined, undefined, undefined, 'gallery');
+      expect(mockUploadsService.upload).toHaveBeenLastCalledWith(
+        imageFile,
+        'Sports',
+        undefined,
+        'Sports',
+        expect.objectContaining({
+          source: 'gallery',
+          fromGallery: true,
+          storeInGallery: false,
+        }),
+      );
     });
   });
 });

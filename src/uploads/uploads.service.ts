@@ -1,15 +1,18 @@
-import { Injectable, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { CloudinaryStorageStrategy } from './strategies/cloudinary-storage.strategy';
 // import { LocalStorageStrategy } from './strategies/local-storage.strategy';
 import { GalleryRepository } from '../gallery/gallery.repository';
+import { GalleryService } from '../gallery/gallery.service';
+import { GalleryEventType } from '../gallery/enums/gallery-event-type.enum';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import {
   extractCloudinaryPublicId,
   formatFileSizeErrorMessage,
   formatBytes,
+  formatPrettyEventName,
   toRelativeMediaPath,
   toFullMediaUrl,
   resolveCloudinaryExtensionFolder,
@@ -17,6 +20,14 @@ import {
 } from './utils';
 import { FileCompressorService } from './services/file-compressor.service';
 import { MulterFile } from '../common/interfaces/multer.interface';
+
+export interface UploadOptions {
+  source?: string;
+  fromGallery?: boolean;
+  storeInGallery?: boolean;
+  explicitStoreInGallery?: boolean;
+  eventName?: string;
+}
 
 @Injectable()
 export class UploadsService {
@@ -30,6 +41,9 @@ export class UploadsService {
     @Inject(forwardRef(() => GalleryRepository))
     private readonly galleryRepository: GalleryRepository,
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
+    @Optional()
+    @Inject(forwardRef(() => GalleryService))
+    private readonly galleryService?: GalleryService,
   ) {}
 
   public async invalidateCloudinaryCache() {
@@ -79,7 +93,35 @@ export class UploadsService {
     return false;
   }
 
-  async upload(file: MulterFile, eventType?: string, altText?: string, folder?: string) {
+  private inferGalleryEventTypeForNonImage(
+    directory: string,
+    explicitEventType?: string,
+  ): string {
+    const clean = (explicitEventType || '').trim();
+    if (clean && clean.toLowerCase() !== 'all' && clean.toLowerCase() !== 'images') {
+      return clean;
+    }
+    switch (directory) {
+      case 'pdfs':
+        return GalleryEventType.PDFS;
+      case 'videos':
+        return GalleryEventType.VIDEOS;
+      case 'audios':
+        return GalleryEventType.AUDIOS;
+      case 'documents':
+        return GalleryEventType.DOCUMENTS;
+      default:
+        return GalleryEventType.OTHERS;
+    }
+  }
+
+  async upload(
+    file: MulterFile,
+    eventType?: string,
+    altText?: string,
+    folder?: string,
+    options?: UploadOptions,
+  ) {
     if (!file || !file.buffer) {
       throw new BadRequestException('No file or empty file buffer provided');
     }
@@ -113,6 +155,53 @@ export class UploadsService {
 
     const relativeUrl = toRelativeMediaPath(result.url, this.configService) as string;
 
+    const isFromGalleryPage =
+      options?.fromGallery === true ||
+      options?.source?.trim().toLowerCase() === 'gallery';
+    const isImageUpload = directory === 'images';
+    const shouldStoreOtherImage =
+      Boolean(options?.storeInGallery) && isImageUpload && !isFromGalleryPage;
+    const shouldStoreExplicitAsset =
+      Boolean(options?.explicitStoreInGallery) && !isImageUpload && !isFromGalleryPage;
+
+    let resolvedEventType = eventType?.trim() || undefined;
+    let galleryRecord: any = undefined;
+
+    if (shouldStoreOtherImage || shouldStoreExplicitAsset) {
+      resolvedEventType = shouldStoreOtherImage
+        ? GalleryEventType.OTHERS
+        : this.inferGalleryEventTypeForNonImage(directory, eventType);
+
+      const rawBaseName = (
+        options?.eventName ||
+        altText ||
+        (processedFile.originalname || '').replace(/\.[^/.]+$/, '') ||
+        ''
+      ).trim();
+      const resolvedEventName =
+        formatPrettyEventName(rawBaseName) ||
+        (isImageUpload ? 'Uploaded Image' : 'Uploaded Asset');
+
+      const galleryPayload = {
+        eventName: resolvedEventName,
+        eventType: resolvedEventType,
+        fileUrl: [relativeUrl],
+        isPublished: true,
+      };
+
+      try {
+        if (this.galleryService) {
+          galleryRecord = await this.galleryService.create(galleryPayload);
+        } else if (this.galleryRepository) {
+          galleryRecord = await this.galleryRepository.create(galleryPayload);
+        }
+      } catch (err: any) {
+        this.logger.warn(
+          `Failed to store uploaded asset "${relativeUrl}" in gallery: ${err?.message || err}`,
+        );
+      }
+    }
+
     await this.invalidateCloudinaryCache();
 
     // Absolute full URL for frontend preview / immediate consumption
@@ -131,6 +220,8 @@ export class UploadsService {
       mimeType: result.mimeType || processedFile.mimetype,
       key: result.key,
       provider: result.provider,
+      ...(resolvedEventType ? { eventType: resolvedEventType } : {}),
+      ...(galleryRecord ? { galleryRecord } : {}),
     };
   }
 

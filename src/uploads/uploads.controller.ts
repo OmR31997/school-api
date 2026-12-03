@@ -39,6 +39,10 @@ export class UploadsController {
         eventType: { type: 'string', nullable: true },
         folder: { type: 'string', nullable: true },
         altText: { type: 'string', nullable: true },
+        eventName: { type: 'string', nullable: true },
+        source: { type: 'string', nullable: true },
+        fromGallery: { type: 'boolean', nullable: true },
+        storeInGallery: { type: 'boolean', nullable: true },
       },
     },
   })
@@ -50,13 +54,38 @@ export class UploadsController {
     @Body('folder') folder?: string,
     @Body('directory') directory?: string,
     @Body('altText') altText?: string,
+    @Body('eventName') eventName?: string,
+    @Body('source') source?: string,
+    @Body('fromGallery') fromGallery?: string,
+    @Body('storeInGallery') storeInGallery?: string,
     @Query('folder') queryFolder?: string,
     @Query('eventType') queryEventType?: string,
     @Query('album') queryAlbum?: string,
+    @Query('source') querySource?: string,
+    @Query('fromGallery') queryFromGallery?: string,
+    @Query('storeInGallery') queryStoreInGallery?: string,
   ) {
     const targetFolder = (folder || directory || queryFolder || '').trim();
     const targetEventType = (eventType || queryEventType || album || queryAlbum || '').trim() || undefined;
-    return this.uploadsService.upload(file, targetEventType, altText, targetFolder || undefined);
+    const targetSource = (source || querySource || '').trim().toLowerCase() || undefined;
+    const fromGalleryFlag = String(fromGallery || queryFromGallery || '').trim().toLowerCase();
+    const isFromGallery = targetSource === 'gallery' || fromGalleryFlag === 'true' || fromGalleryFlag === '1';
+    const rawStoreFlag = String(storeInGallery || queryStoreInGallery || '').trim().toLowerCase();
+    const shouldStoreInGallery =
+      rawStoreFlag === 'false' || rawStoreFlag === '0'
+        ? false
+        : isFromGallery
+          ? false
+          : true;
+    const explicitStoreInGallery = rawStoreFlag === 'true' || rawStoreFlag === '1';
+
+    return this.uploadsService.upload(file, targetEventType, altText, targetFolder || undefined, {
+      source: targetSource,
+      fromGallery: isFromGallery,
+      storeInGallery: shouldStoreInGallery,
+      explicitStoreInGallery,
+      eventName: eventName?.trim() || undefined,
+    });
   }
 
   @Post('public')
