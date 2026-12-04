@@ -918,6 +918,27 @@ describe('PublicDisclosureService with Event-Based Fallback', () => {
       expect(sec1.items[1].srNo).toBe(2);
       expect(sec2.items[0].srNo).toBe(1);
     });
+
+    it('should return empty sections without auto-seeding hardcoded records when DB is empty', async () => {
+      mockRepository.findAllOrdered.mockResolvedValue([]);
+      mockSectionModel.insertMany = jest.fn();
+
+      const result = await service.findAll(false);
+
+      expect(result).toEqual([]);
+      expect(mockSectionModel.insertMany).not.toHaveBeenCalled();
+    });
+
+    it('should return empty config defaults without inserting hardcoded school values when DB has no config', async () => {
+      const result = await service.getConfig();
+
+      expect(result).toEqual({
+        affiliationNo: '',
+        schoolCode: '',
+        showNotice: false,
+        complianceNote: '',
+      });
+    });
   });
 });
 
