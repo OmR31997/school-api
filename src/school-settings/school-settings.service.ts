@@ -1,68 +1,17 @@
-import { Injectable, Inject, OnModuleInit } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
-import * as fs from 'fs';
-import * as path from 'path';
 import { SchoolSettingRepository } from './school-setting.repository';
 import { UpdateSchoolSettingDto } from './dto/update-school-setting.dto';
 import { UpdatePartialSettingDto } from './dto/update-partial-setting.dto';
 import { transformMediaUrlsToRelative } from '../uploads/utils';
 
 @Injectable()
-export class SchoolSettingsService implements OnModuleInit {
+export class SchoolSettingsService {
   constructor(
     private readonly schoolSettingRepository: SchoolSettingRepository,
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
   ) { }
-
-  async onModuleInit() {
-    try {
-      await this.ensureSingleRecord();
-    } catch (err) {
-      console.warn('[SchoolSettingsService.onModuleInit] Warning:', err);
-    }
-  }
-
-  async ensureSingleRecord() {
-    const existing = await this.schoolSettingRepository.findActive();
-    if (existing) {
-      if (existing.key !== 'site_datasource' || existing.status !== 'Active') {
-        await this.schoolSettingRepository.update(existing._id.toString(), {
-          key: 'site_datasource',
-          status: 'Active',
-        });
-      }
-      // Purge any extraneous records to ensure exactly one record exists
-      await this.schoolSettingRepository.purgeExcept(existing._id.toString());
-      return;
-    }
-
-    // Initialize single record if absent by loading the default template
-    let initialValue: any = {};
-    try {
-      const candidates = [
-        path.join(process.cwd(), 'public', 'collections', 'schoolsettings.json'),
-        path.join(process.cwd(), 'public', 'cloud-datasource.json'),
-        path.join(process.cwd(), '..', 'indian-public-school-app', 'public', 'collections', 'schoolsettings.json'),
-      ];
-      for (const p of candidates) {
-        if (fs.existsSync(p)) {
-          initialValue = JSON.parse(fs.readFileSync(p, 'utf8'));
-          break;
-        }
-      }
-    } catch {
-      initialValue = {};
-    }
-
-    await this.schoolSettingRepository.create({
-      key: 'site_datasource',
-      category: 'Content',
-      description: 'Home - Global school configuration, branding, and layout datasource',
-      status: 'Active',
-      value: initialValue,
-    });
-  }
 
   async findAll() {
     const active = await this.findActiveSetting();

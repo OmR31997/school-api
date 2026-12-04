@@ -12,6 +12,7 @@ const rootDir = process.cwd();
 const datasourcePath = path.join(rootDir, 'public', 'cloud-datasource.json');
 const schoolsettingsPath = path.join(rootDir, 'public', 'collections', 'schoolsettings.json');
 const menuitemsPath = path.join(rootDir, 'public', 'collections', 'menuitems.json');
+const themesPath = path.join(rootDir, 'public', 'collections', 'themes.json');
 
 const adminEmail = (process.env.DEFAULT_ADMIN_EMAIL || 'admin.ips@gmail.com').toLowerCase().trim();
 const adminPassword = process.env.DEFAULT_ADMIN_PASSWORD || 'Admin@Ips';
@@ -34,6 +35,49 @@ const defaultLogoSetting = {
   logoText: 'INDIAN PUBLIC SCHOOL',
   logoSubText: 'AFFILIATED TO CBSE, NEW DELHI',
 };
+
+const defaultThemes = [
+  {
+    name: 'Classic Navy & Gold',
+    slug: 'classic-navy-gold',
+    description: 'Timeless prestigious academic theme featuring deep navy blue and refined gold accents.',
+    portal: 'web',
+    isPreset: true,
+    isActive: true,
+    colors: {
+      primary: 'oklch(0.45 0.12 247.7)',
+      primaryForeground: 'oklch(0.985 0.005 250)',
+      secondary: 'oklch(0.962 0.01 250)',
+      secondaryForeground: 'oklch(0.27 0.075 265)',
+      accent: 'oklch(0.94 0.035 88)',
+      accentForeground: 'oklch(0.28 0.06 70)',
+      gold: 'oklch(0.79 0.125 84)',
+      goldSoft: 'oklch(0.92 0.06 88)',
+      navy: 'oklch(0.27 0.075 265)',
+      navyDeep: 'oklch(0.19 0.06 266)',
+      background: 'oklch(0.995 0.003 250)',
+      foreground: 'oklch(0.21 0.045 264)',
+      card: 'oklch(1 0 0)',
+      cardForeground: 'oklch(0.21 0.045 264)',
+      border: 'oklch(0.915 0.012 255)',
+      input: 'oklch(0.915 0.012 255)',
+      ring: 'oklch(0.79 0.125 84)',
+      gradientNavy: 'linear-gradient(140deg, oklch(0.22 0.06 266), oklch(0.45 0.12 247.7))',
+    },
+    typography: {
+      fontDisplay: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+      fontSans: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+      baseFontSize: '16px',
+    },
+    layout: {
+      radius: '0.9rem',
+      headerStyle: 'standard',
+      heroStyle: 'gradient',
+      cardStyle: 'shadow',
+    },
+    customCss: '',
+  },
+];
 
 function generatePublicId(prefix) {
   const timestamp = Date.now().toString(36).toUpperCase();
@@ -183,22 +227,43 @@ async function ensureSchemaStructures(database) {
   console.log(`[db:seed] Verified schema structures and indexes for ${schemaDefinitions.length} collections.`);
 }
 
+async function assertDatabaseIsEmpty(database) {
+  const existingCols = await database.listCollections().toArray();
+  const nonEmpty = [];
+
+  for (const colInfo of existingCols) {
+    if (colInfo.name.startsWith('system.')) continue;
+    const count = await database.collection(colInfo.name).countDocuments({});
+    if (count > 0) {
+      nonEmpty.push(`${colInfo.name} (${count})`);
+    }
+  }
+
+  if (nonEmpty.length > 0) {
+    throw new Error(
+      `[db:seed] Seeding not allowed: existing records found in [${nonEmpty.join(', ')}]. Database must be empty to run seed.`,
+    );
+  }
+}
+
 async function main() {
   console.log('=== [db:seed] Starting Initial Database Seeding ===');
   console.log('Connecting to database:', mongoUri.replace(/\/\/.*@/, '//<credentials>@'));
   await mongoose.connect(mongoUri);
-  const database = mongoose.connection.db;
-  console.log('Connected to MongoDB successfully.');
 
-  // 1. Build and ensure collection structures for all schemas
-  await ensureSchemaStructures(database);
+  try {
+    const database = mongoose.connection.db;
+    console.log('Connected to MongoDB successfully.');
 
-  // 2. Seed / Sync Super Admin Credential (dynamic bcrypt hash, basic clean fields)
-  const usersCol = database.collection('users');
-  const passwordHash = await bcrypt.hash(adminPassword, 10);
-  const existingUser = await usersCol.findOne({ email: adminEmail });
+    // 0. Block seeding if any record already exists in the database
+    await assertDatabaseIsEmpty(database);
 
-  if (!existingUser) {
+    // 1. Build and ensure collection structures for all schemas
+    await ensureSchemaStructures(database);
+
+    // 2. Seed Super Admin Credential
+    const usersCol = database.collection('users');
+    const passwordHash = await bcrypt.hash(adminPassword, 10);
     await usersCol.insertOne({
       publicId: generatePublicId('USR'),
       email: adminEmail,
@@ -211,63 +276,36 @@ async function main() {
       updatedAt: new Date(),
     });
     console.log(`[db:seed] Super Admin Created: ${adminEmail}`);
-  } else {
-    await usersCol.updateOne(
-      { _id: existingUser._id },
-      {
-        $set: {
-          passwordHash,
-          role: 'Super Admin',
-          allowedModules: ['*'],
-          status: 'ACTIVE',
-          updatedAt: new Date(),
-        },
-      },
-    );
-    console.log(`[db:seed] Super Admin Synced: ${adminEmail}`);
-  }
 
-  // 3. Seed Single School Setting (site_datasource) strictly
-  const settingsCol = database.collection('schoolsettings');
-  const targetPath = fs.existsSync(schoolsettingsPath) ? schoolsettingsPath : datasourcePath;
-  let datasource = {};
-  if (fs.existsSync(targetPath)) {
-    try {
-      datasource = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
-    } catch (err) {
-      console.warn('[db:seed] Warning loading datasource:', err.message);
+    // 3. Seed Single School Setting (site_datasource)
+    const settingsCol = database.collection('schoolsettings');
+    const targetPath = fs.existsSync(schoolsettingsPath) ? schoolsettingsPath : datasourcePath;
+    let datasource = {};
+    if (fs.existsSync(targetPath)) {
+      try {
+        datasource = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
+      } catch (err) {
+        console.warn('[db:seed] Warning loading datasource:', err.message);
+      }
     }
-  }
 
-  if (!datasource.site_logo) {
-    datasource.site_logo = defaultLogoSetting;
-  }
+    if (!datasource.site_logo) {
+      datasource.site_logo = defaultLogoSetting;
+    }
 
-  await settingsCol.updateOne(
-    { key: 'site_datasource' },
-    {
-      $set: {
-        key: 'site_datasource',
-        category: 'Content',
-        value: datasource,
-        description: 'Home - Public Indian Public School website datasource',
-        status: 'Active',
-        updatedAt: new Date(),
-      },
-      $setOnInsert: { createdAt: new Date() },
-    },
-    { upsert: true },
-  );
+    await settingsCol.insertOne({
+      key: 'site_datasource',
+      category: 'Content',
+      value: datasource,
+      description: 'Home - Public Indian Public School website datasource',
+      status: 'Active',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    console.log('[db:seed] Core Site Datasource Seeded.');
 
-  // Enforce strictly 1 record in schoolsettings collection
-  await settingsCol.deleteMany({ key: { $ne: 'site_datasource' } });
-  console.log('[db:seed] Core Site Datasource Seeded (Single Record Enforced).');
-
-  // 4. Seed Core Menu Items navigation structure (if collection is empty or initialized)
-  const menuCol = database.collection('menuitems');
-  const existingMenuCount = await menuCol.countDocuments({});
-
-  if (existingMenuCount === 0) {
+    // 4. Seed Core Menu Items navigation structure
+    const menuCol = database.collection('menuitems');
     let itemsToSeed = defaultMenuItems;
     if (fs.existsSync(menuitemsPath)) {
       try {
@@ -303,23 +341,53 @@ async function main() {
 
     await menuCol.insertMany(menuDocsToInsert);
     console.log(`[db:seed] Initialized ${menuDocsToInsert.length} Core Menu Navigation Items.`);
-  } else {
-    console.log(`[db:seed] Menu Items Preserved (${existingMenuCount} existing items).`);
+
+    // 5. Seed Preset Themes
+    const themesCol = database.collection('themes');
+    let themesToSeed = defaultThemes;
+    if (fs.existsSync(themesPath)) {
+      try {
+        const fileThemes = JSON.parse(fs.readFileSync(themesPath, 'utf8'));
+        if (Array.isArray(fileThemes) && fileThemes.length > 0) {
+          themesToSeed = fileThemes;
+        }
+      } catch (err) {
+        console.warn('[db:seed] Warning loading themes.json:', err.message);
+      }
+    }
+
+    const themeDocsToInsert = themesToSeed.map((theme) => {
+      const copy = { ...theme };
+      const mongoId = copy._id && mongoose.Types.ObjectId.isValid(String(copy._id))
+        ? new mongoose.Types.ObjectId(String(copy._id))
+        : undefined;
+      delete copy._id;
+      if (copy.__v !== undefined) delete copy.__v;
+      return {
+        ...(mongoId ? { _id: mongoId } : {}),
+        ...copy,
+        createdAt: copy.createdAt ? new Date(copy.createdAt) : new Date(),
+        updatedAt: copy.updatedAt ? new Date(copy.updatedAt) : new Date(),
+      };
+    });
+
+    await themesCol.insertMany(themeDocsToInsert);
+    console.log(`[db:seed] Seeded ${themeDocsToInsert.length} Preset Themes.`);
+
+    // All other collections (students, staff, inquiries, news, reviews, gallery, pages, careers, etc.)
+    // are guaranteed to have their schema and indexes built, with ZERO fake/dummy data.
+
+    console.log('\n========================================');
+    console.log('   IPS Database Initial Seeding Done!   ');
+    console.log('========================================');
+    console.log('Admin Console Login Credentials:');
+    console.log(`  Email:    ${adminEmail}`);
+    console.log(`  Password: ${adminPassword}`);
+    console.log('  URL:      http://localhost:3000/admin/login');
+    console.log('========================================\n');
+  } finally {
+    await mongoose.disconnect();
   }
-
-  // All other collections (students, staff, inquiries, news, reviews, gallery, pages, careers, etc.)
-  // are guaranteed to have their schema and indexes built, with ZERO fake/dummy data.
-
-  console.log('\n========================================');
-  console.log('   IPS Database Initial Seeding Done!   ');
-  console.log('========================================');
-  console.log('Admin Console Login Credentials:');
-  console.log(`  Email:    ${adminEmail}`);
-  console.log(`  Password: ${adminPassword}`);
-  console.log('  URL:      http://localhost:3000/admin/login');
-  console.log('========================================\n');
-
-  await mongoose.disconnect();
 }
 
 main().catch((err) => {
