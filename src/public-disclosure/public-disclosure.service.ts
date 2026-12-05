@@ -4,8 +4,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Model } from 'mongoose';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { UploadsService } from '../uploads/uploads.service';
 import { PublicDisclosureRepository } from './public-disclosure.repository';
@@ -31,6 +31,7 @@ import {
   UpdatePublicDisclosureConfigDto,
 } from './dto';
 import { generatePublicId } from '../common/utils/public-id';
+import { runWithOptionalSession } from '../common/utils/mongo-session.util';
 import {
   CloudinaryRecordFallback,
   CLOUDINARY_FALLBACK_EVENTS,
@@ -52,8 +53,6 @@ export class PublicDisclosureService {
     private readonly sectionModel: Model<PublicDisclosureSectionDocument>,
     @InjectModel(PublicDisclosureConfig.name)
     private readonly configModel: Model<PublicDisclosureConfigDocument>,
-    @InjectConnection()
-    private readonly connection: Connection,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -212,25 +211,18 @@ export class PublicDisclosureService {
 
     const sessionId = dto.sessionId?.trim();
 
-    let session: any = null;
-    let isTxActive = false;
-
     try {
-      session = await this.connection.startSession();
-      session.startTransaction();
-      isTxActive = true;
-    } catch {
-      session = null;
-      isTxActive = false;
-    }
-
-    try {
-      const createdEntity = new this.sectionModel(sectionPayload);
-      const savedDoc = (await createdEntity.save({ session: isTxActive ? session : undefined })) as any;
-
-      if (isTxActive && session) {
-        await session.commitTransaction();
-      }
+      const savedDoc = await runWithOptionalSession(
+        this.sectionModel,
+        async (session) => {
+          const createdEntity = new this.sectionModel(sectionPayload);
+          return (
+            session
+              ? await createdEntity.save({ session })
+              : await createdEntity.save()
+          ) as any;
+        },
+      );
 
       // Commit staged files on successful save via event fallback utility
       const savedUrls = this.extractItemUrls(sanitizedItems);
@@ -251,14 +243,6 @@ export class PublicDisclosureService {
 
       return savedDoc.toObject ? savedDoc.toObject() : savedDoc;
     } catch (saveError: any) {
-      if (isTxActive && session) {
-        try {
-          await session.abortTransaction();
-        } catch {
-          // ignore
-        }
-      }
-
       // COMPENSATING CLEANUP ON SAVE FAILURE:
       // Abort newly uploaded files belonging exclusively to this session
       if (sessionId) {
@@ -279,14 +263,6 @@ export class PublicDisclosureService {
       }
 
       throw saveError;
-    } finally {
-      if (session) {
-        try {
-          session.endSession();
-        } catch {
-          // ignore
-        }
-      }
     }
   }
 
@@ -350,35 +326,61 @@ export class PublicDisclosureService {
     const newIncomingUrls = dto.items !== undefined ? this.extractItemUrls(updateFields.items) : previousUrls;
     const sessionId = dto.sessionId?.trim();
 
-    let session: any = null;
-    let isTxActive = false;
-
-    try {
-      session = await this.connection.startSession();
-      session.startTransaction();
-      isTxActive = true;
-    } catch {
-      session = null;
-      isTxActive = false;
-    }
-
     let updatedDoc: any;
 
     try {
       const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
       const filter = isObjectId ? { _id: id } : { publicId: id };
 
-      updatedDoc = await this.sectionModel
-        .findOneAndUpdate(filter, updateFields, {
-          returnDocument: 'after',
-          session: isTxActive ? session : undefined,
-        })
-        .lean()
-        .exec();
+      updatedDoc = await runWithOptionalSession(
+        this.sectionModel,
+        async (session) => {
+          const doc = await this.sectionModel
+            .findOneAndUpdate(filter, updateFields, {
+              returnDocument: 'after',
+              ...(session ? { session } : {}),
+            })
+            .lean()
+            .exec();
 
-      if (isTxActive && session) {
-        await session.commitTransaction();
-      }
+          // Automatically synchronize all other sections to follow the same sequence context
+          if (activeSeqType) {
+            try {
+              const targetId = (doc as any)?._id || (doc as any)?.id;
+              const otherQuery = this.sectionModel.find(
+                targetId ? { _id: { $ne: targetId } } : {},
+              );
+              if (session && typeof otherQuery.session === 'function') {
+                otherQuery.session(session);
+              }
+              const otherSections = await otherQuery.exec();
+
+              for (const otherSec of otherSections) {
+                if (otherSec.items && otherSec.items.length > 0) {
+                  const currentType = detectSequenceType(otherSec.items);
+                  if (currentType !== activeSeqType) {
+                    otherSec.items = serializeItemsSrNo(otherSec.items, activeSeqType);
+                    if (session) {
+                      await otherSec.save({ session });
+                    } else {
+                      await otherSec.save();
+                    }
+                  }
+                }
+              }
+            } catch (err: any) {
+              if (session) {
+                throw err;
+              }
+              this.logger.warn(
+                `Failed to auto-sync other sections sequence context: ${err.message}`,
+              );
+            }
+          }
+
+          return doc;
+        },
+      );
 
       // Commit newly saved URLs
       CloudinaryRecordFallback.commit(newIncomingUrls, this.eventEmitter);
@@ -395,39 +397,7 @@ export class PublicDisclosureService {
           );
         }
       }
-
-      // Automatically synchronize all other sections to follow the same sequence context
-      if (activeSeqType) {
-        try {
-          const targetId = (updatedDoc as any)?._id || (updatedDoc as any)?.id;
-          const otherSections = await this.sectionModel
-            .find(targetId ? { _id: { $ne: targetId } } : {})
-            .exec();
-
-          for (const otherSec of otherSections) {
-            if (otherSec.items && otherSec.items.length > 0) {
-              const currentType = detectSequenceType(otherSec.items);
-              if (currentType !== activeSeqType) {
-                otherSec.items = serializeItemsSrNo(otherSec.items, activeSeqType);
-                await otherSec.save();
-              }
-            }
-          }
-        } catch (err: any) {
-          this.logger.warn(
-            `Failed to auto-sync other sections sequence context: ${err.message}`,
-          );
-        }
-      }
     } catch (saveError: any) {
-      if (isTxActive && session) {
-        try {
-          await session.abortTransaction();
-        } catch {
-          // ignore
-        }
-      }
-
       // COMPENSATING CLEANUP ON UPDATE FAILURE:
       // Abort newly uploaded files belonging exclusively to this failed session
       if (sessionId) {
@@ -448,14 +418,6 @@ export class PublicDisclosureService {
       }
 
       throw saveError;
-    } finally {
-      if (session) {
-        try {
-          session.endSession();
-        } catch {
-          // ignore
-        }
-      }
     }
 
     // REPLACED FILES CLEANUP (after successful commit):
@@ -487,7 +449,13 @@ export class PublicDisclosureService {
     const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
     const filter = isObjectId ? { _id: id } : { publicId: id };
 
-    await this.sectionModel.deleteOne(filter).exec();
+    await runWithOptionalSession(this.sectionModel, async (session) => {
+      if (session) {
+        await this.sectionModel.deleteOne(filter, { session }).exec();
+      } else {
+        await this.sectionModel.deleteOne(filter).exec();
+      }
+    });
 
     // Clean up files that belonged to this section and are not referenced elsewhere
     for (const url of sectionUrls) {
@@ -512,10 +480,12 @@ export class PublicDisclosureService {
       throw new BadRequestException('Sections array is required for reordering');
     }
 
-    const updates = dto.sections.map((item) =>
-      this.repository.updateOrder(item.id, Number(item.order)),
-    );
-    await Promise.all(updates);
+    await runWithOptionalSession(this.sectionModel, async (session) => {
+      const updates = dto.sections.map((item) =>
+        this.repository.updateOrder(item.id, Number(item.order), session),
+      );
+      await Promise.all(updates);
+    });
 
     return { success: true };
   }
@@ -627,13 +597,23 @@ export class PublicDisclosureService {
   async syncAllSectionsSequenceStyle(
     sequenceStyle: SequenceType,
   ): Promise<PublicDisclosureSectionDocument[]> {
-    const allSections = await this.sectionModel.find().exec();
-    for (const section of allSections) {
-      if (section.items && section.items.length > 0) {
-        section.items = serializeItemsSrNo(section.items, sequenceStyle);
-        await section.save();
+    await runWithOptionalSession(this.sectionModel, async (session) => {
+      const query = this.sectionModel.find();
+      if (session && typeof query.session === 'function') {
+        query.session(session);
       }
-    }
+      const allSections = await query.exec();
+      for (const section of allSections) {
+        if (section.items && section.items.length > 0) {
+          section.items = serializeItemsSrNo(section.items, sequenceStyle);
+          if (session) {
+            await section.save({ session });
+          } else {
+            await section.save();
+          }
+        }
+      }
+    });
     return this.findAll();
   }
 
@@ -660,16 +640,30 @@ export class PublicDisclosureService {
     dto: UpdatePublicDisclosureConfigDto,
     user?: any,
   ): Promise<PublicDisclosureConfigDocument> {
-    let config = await this.configModel.findOne().exec();
-    if (!config) {
-      config = new this.configModel();
-    }
-    if (dto.affiliationNo !== undefined) config.affiliationNo = dto.affiliationNo.trim();
-    if (dto.schoolCode !== undefined) config.schoolCode = dto.schoolCode.trim();
-    if (dto.showNotice !== undefined) config.showNotice = dto.showNotice;
-    if (dto.complianceNote !== undefined) config.complianceNote = dto.complianceNote.trim();
+    const config = await runWithOptionalSession(
+      this.configModel,
+      async (session) => {
+        const findQuery = this.configModel.findOne();
+        if (session && typeof findQuery.session === 'function') {
+          findQuery.session(session);
+        }
+        let doc = await findQuery.exec();
+        if (!doc) {
+          doc = new this.configModel();
+        }
+        if (dto.affiliationNo !== undefined) doc.affiliationNo = dto.affiliationNo.trim();
+        if (dto.schoolCode !== undefined) doc.schoolCode = dto.schoolCode.trim();
+        if (dto.showNotice !== undefined) doc.showNotice = dto.showNotice;
+        if (dto.complianceNote !== undefined) doc.complianceNote = dto.complianceNote.trim();
 
-    await config.save();
+        if (session) {
+          await doc.save({ session });
+        } else {
+          await doc.save();
+        }
+        return doc;
+      },
+    );
     this.logger.log(
       `Public disclosure config updated by user: ${user?.username || user?.id || 'admin'}`,
     );
