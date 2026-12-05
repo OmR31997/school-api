@@ -201,7 +201,7 @@ export class GalleryService {
     filterValueParam?: string,
   ) {
     const page = Math.max(1, Number(queryDto.page) || 1);
-    const limit = Math.max(1, Math.min(500, Number(queryDto.limit) || 10));
+    const limit = Math.max(1, Math.min(1000, Number(queryDto.limit) || 10));
     const search = (queryDto.search || '').trim();
 
     const filterKey = String(filterKeyParam || (queryDto as any).filterKey || '').trim().toLowerCase();
@@ -267,9 +267,21 @@ export class GalleryService {
       if (normalizedType === 'album' || normalizedType === 'albums') {
         andConditions.push({
           eventType: {
-            $in: PRIMARY_ALBUM_EVENT_TYPES.map((t) => new RegExp(`^${t}$`, 'i')),
+            $in: [
+              ...PRIMARY_ALBUM_EVENT_TYPES.map((t) => new RegExp(`^${t}$`, 'i')),
+              /^Event$/i,
+            ],
           },
         });
+      } else if (normalizedType === 'events' || normalizedType === 'event') {
+        andConditions.push({ eventType: /^Events?$/i });
+      } else if (
+        normalizedType === 'pressrelease' ||
+        normalizedType === 'press_release' ||
+        normalizedType === 'press release' ||
+        normalizedType === 'press-release'
+      ) {
+        andConditions.push({ eventType: /^Press[ _-]?Release$/i });
       } else {
         const escapedType = activeEventType.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         andConditions.push({ eventType: new RegExp(`^${escapedType}$`, 'i') });
@@ -440,15 +452,18 @@ export class GalleryService {
 
     const dir = sortOrder === 'asc' ? 1 : -1;
     abandoned.sort((a: any, b: any) => {
+      let cmp = 0;
       if (sortBy === 'eventName' || sortBy === 'eventType') {
-        return String(a[sortBy] || '').localeCompare(String(b[sortBy] || '')) * dir;
+        cmp = String(a[sortBy] || '').localeCompare(String(b[sortBy] || '')) * dir;
+      } else if (sortBy === 'bytes') {
+        cmp = ((Number(a.bytes) || 0) - (Number(b.bytes) || 0)) * dir;
+      } else {
+        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        cmp = (timeA - timeB) * dir;
       }
-      if (sortBy === 'bytes') {
-        return ((Number(a.bytes) || 0) - (Number(b.bytes) || 0)) * dir;
-      }
-      const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return (timeA - timeB) * dir;
+      if (cmp !== 0) return cmp;
+      return String(a.id || '').localeCompare(String(b.id || '')) * dir;
     });
 
     const total = abandoned.length;

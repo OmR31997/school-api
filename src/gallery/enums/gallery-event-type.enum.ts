@@ -6,7 +6,6 @@ export enum GalleryEventType {
   ACTIVITIES = 'Activities',
   HOSTEL = 'Hostel',
   ARTS = 'Arts',
-  INFRASTRUCTURE = 'Infrastructure',
   CELEBRATION = 'Celebration',
   ACADEMIC = 'Academic',
   ACHIEVEMENTS = 'Achievements',
@@ -14,7 +13,6 @@ export enum GalleryEventType {
   EMPOWERMENT = 'Empowerment',
   PARTNERS = 'Partners',
   AWARENESS = 'Awareness',
-  BANNERS = 'Banners',
   GENERAL = 'General',
 
   // Module / Entity Specific Media
@@ -39,7 +37,6 @@ export const PRIMARY_ALBUM_EVENT_TYPES: readonly GalleryEventType[] = [
   GalleryEventType.ACTIVITIES,
   GalleryEventType.HOSTEL,
   GalleryEventType.ARTS,
-  GalleryEventType.INFRASTRUCTURE,
   GalleryEventType.CELEBRATION,
   GalleryEventType.ACADEMIC,
   GalleryEventType.ACHIEVEMENTS,
@@ -47,6 +44,5 @@ export const PRIMARY_ALBUM_EVENT_TYPES: readonly GalleryEventType[] = [
   GalleryEventType.EMPOWERMENT,
   GalleryEventType.PARTNERS,
   GalleryEventType.AWARENESS,
-  GalleryEventType.BANNERS,
   GalleryEventType.GENERAL,
 ] as const;

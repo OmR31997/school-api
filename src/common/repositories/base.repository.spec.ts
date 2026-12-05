@@ -154,6 +154,7 @@ describe('BaseRepository.findAll search relevance', () => {
 
     await repo.findAll({ page: 2, limit: 5, search: '   ' }, ['title']);
 
+    expect(chain.sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
     expect(chain.skip).toHaveBeenCalledWith(5);
     expect(chain.limit).toHaveBeenCalledWith(5);
   });

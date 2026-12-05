@@ -157,7 +157,10 @@ export abstract class BaseRepository<
 
     const sortDirection =
       String(sortOrder).toLowerCase() === 'asc' || String(sortOrder) === '1' ? 1 : -1;
-    const sortOptions: Record<string, 1 | -1> = { [sortBy]: sortDirection };
+    const sortOptions: Record<string, 1 | -1> =
+      sortBy === '_id'
+        ? { _id: sortDirection }
+        : { [sortBy]: sortDirection, _id: sortDirection };
 
     let items: any[];
     let total: number;

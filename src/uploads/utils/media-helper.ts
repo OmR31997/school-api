@@ -156,6 +156,12 @@ export function formatPrettyEventName(name?: unknown): string {
     s = parts[parts.length - 1] || s;
   }
 
+  // Remove trailing media/document extension if a filename was passed
+  s = s.replace(/\.(jpg|jpeg|png|webp|gif|svg|avif|pdf|mp4|webm|mov|mp3|wav|doc|docx|xls|xlsx)$/i, '');
+  // Strip leading timestamp/upload ID prefixes (e.g. "1796324154445 Study A", "1796324606451_Principal")
+  s = s.replace(/^(?:(?:upload|cdn|file|img|media)[-_ ]*)?\d{8,}(?:[-_ ]+|$)/i, '').trim();
+  if (!s) return '';
+
   s = s.replace(/([A-Za-z]+)[_-](\d{1,2})$/g, '$1');
   s = s.replace(/([a-z])([A-Z])/g, '$1 $2');
   s = s.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
