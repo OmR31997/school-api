@@ -413,6 +413,36 @@ export function transformMediaUrlsToRelative<T>(
   return obj;
 }
 
+function isRelativeMediaPath(value: string, rootFolder: string): boolean {
+  const clean = value.trim();
+  if (!clean.startsWith('/') || clean.startsWith('//')) return false;
+  const lower = clean.toLowerCase();
+  if (lower.startsWith('/assets/') || lower === '/assets' || lower.startsWith('/api/')) {
+    return false;
+  }
+  if (PAGE_ROUTE_PATTERNS.test(clean) && !MEDIA_FILE_EXTENSIONS.test(clean)) {
+    return false;
+  }
+  return (
+    (Boolean(rootFolder) && clean.startsWith(`/${rootFolder}`)) ||
+    lower.startsWith('/images/') ||
+    lower.startsWith('/pdfs/') ||
+    lower.startsWith('/videos/') ||
+    lower.startsWith('/audios/') ||
+    lower.startsWith('/documents/') ||
+    lower.startsWith('/others/') ||
+    lower.startsWith('/album/') ||
+    lower.startsWith('/settings/') ||
+    lower.startsWith('/staff/') ||
+    lower.startsWith('/student/') ||
+    lower.startsWith('/uploads') ||
+    clean.startsWith('/image/upload') ||
+    clean.startsWith('/video/upload') ||
+    clean.startsWith('/raw/upload') ||
+    MEDIA_FILE_EXTENSIONS.test(clean)
+  );
+}
+
 /**
  * Recursively attach prefixes to relative media paths (for Response processing).
  */
@@ -430,18 +460,39 @@ export function transformMediaPathsToFull<T>(
     if (parentKey === 'eventName') return formatPrettyEventName(obj) as unknown as T;
 
     const trimmed = obj.trim();
+    const rootFolder = getCloudinaryRootFolder(configService);
 
     if (parentKey && LINK_PROPERTY_KEYS.has(parentKey)) {
-      if (!trimmed.includes('res.cloudinary.com')) {
+      if (!trimmed.includes('res.cloudinary.com') && !isRelativeMediaPath(trimmed, rootFolder)) {
         return trimmed as unknown as T;
       }
     }
 
-    if (trimmed.includes('res.cloudinary.com') && (trimmed.includes('src=') || trimmed.includes('href='))) {
-      return trimmed.replace(
-        /https:\/\/res\.cloudinary\.com\/[a-zA-Z0-9_-]+\/(?:image|video|raw)\/upload\/[^"'\s\\]+/gi,
-        (match) => String(toFullMediaUrl(match, parentMimeType, configService)),
-      ) as unknown as T;
+    if (trimmed.includes('src=') || trimmed.includes('href=')) {
+      let htmlResult = trimmed;
+      if (htmlResult.includes('res.cloudinary.com')) {
+        htmlResult = htmlResult.replace(
+          /https:\/\/res\.cloudinary\.com\/[a-zA-Z0-9_-]+\/(?:image|video|raw)\/upload\/[^"'\s\\]+/gi,
+          (match) => String(toFullMediaUrl(match, parentMimeType, configService)),
+        );
+      }
+
+      const cloudBase = getCloudinaryCloudBaseUrl(configService);
+      const envUrl = configService?.get<string>('MEDIA_BASE_URL') || process.env.MEDIA_BASE_URL;
+      if (cloudBase || (envUrl && envUrl.trim())) {
+        htmlResult = htmlResult.replace(
+          /\b(src|href)=(["'])(\/[^"']+)\2/gi,
+          (fullMatch, attr, quote, relPath) => {
+            const cleanRel = relPath.trim();
+            if (!isRelativeMediaPath(cleanRel, rootFolder)) {
+              return fullMatch;
+            }
+            const resolved = String(toFullMediaUrl(cleanRel, parentMimeType, configService));
+            return `${attr}=${quote}${resolved}${quote}`;
+          },
+        );
+      }
+      return htmlResult as unknown as T;
     }
 
     if (PAGE_ROUTE_PATTERNS.test(trimmed) && !MEDIA_FILE_EXTENSIONS.test(trimmed)) {
@@ -459,23 +510,12 @@ export function transformMediaPathsToFull<T>(
     }
 
     if (trimmed.startsWith('/')) {
-      const rootFolder = getCloudinaryRootFolder(configService);
       const lowerTrimmed = trimmed.toLowerCase();
-      const isMediaPrefix =
-        (rootFolder && trimmed.startsWith(`/${rootFolder}`)) ||
+      if (
         lowerTrimmed.startsWith('/assets') ||
-        lowerTrimmed.startsWith('/images/') ||
-        lowerTrimmed.startsWith('/pdfs/') ||
-        lowerTrimmed.startsWith('/videos/') ||
-        lowerTrimmed.startsWith('/audios/') ||
-        lowerTrimmed.startsWith('/documents/') ||
-        lowerTrimmed.startsWith('/others/') ||
-        trimmed.startsWith('/image/upload') ||
-        trimmed.startsWith('/video/upload') ||
-        trimmed.startsWith('/raw/upload') ||
-        trimmed.startsWith('/uploads');
-
-      if (isMediaPrefix || MEDIA_FILE_EXTENSIONS.test(trimmed) || (parentKey && MEDIA_PROPERTY_KEYS.has(parentKey))) {
+        isRelativeMediaPath(trimmed, rootFolder) ||
+        (parentKey && MEDIA_PROPERTY_KEYS.has(parentKey))
+      ) {
         return toFullMediaUrl(trimmed, parentMimeType, configService) as unknown as T;
       }
     }

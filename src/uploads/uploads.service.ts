@@ -205,9 +205,9 @@ export class UploadsService {
     await this.invalidateCloudinaryCache();
 
     // Absolute full URL for frontend preview / immediate consumption
-    const fullUrl =
-      result.url ||
-      (toFullMediaUrl(relativeUrl, processedFile.mimetype, this.configService) as string);
+    const fullUrl = /^https?:\/\//i.test(result.url || '')
+      ? result.url
+      : (toFullMediaUrl(relativeUrl, processedFile.mimetype, this.configService) as string);
 
     return {
       url: fullUrl,

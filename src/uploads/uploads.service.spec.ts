@@ -172,6 +172,12 @@ describe('UploadsService & Extension-Based Cloudinary Folders', () => {
       'ips-education/assets/pdfs',
     );
     expect(result.directory).toBe('pdfs');
+    expect(result.url).toBe(
+      'https://res.cloudinary.com/dnw7mgysa/image/upload/ips-education/assets/pdfs/resume.pdf',
+    );
+    expect(result.secure_url).toBe(result.url);
+    expect(result.fileUrl).toEqual([result.url]);
+    expect(result.relativeUrl).toBe('/pdfs/resume.pdf');
     expect(galleryRepository.create).not.toHaveBeenCalled();
   });
 

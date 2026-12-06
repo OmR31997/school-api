@@ -29,8 +29,8 @@ const defaultMenuItems = [
 ];
 
 const defaultLogoSetting = {
-  logoUrl: 'https://res.cloudinary.com/dnw7mgysa/image/upload/ips-education/assets/Settings/Logos/IPSLogo.png',
-  secondaryLogoUrl: 'https://res.cloudinary.com/dnw7mgysa/image/upload/ips-education/assets/Settings/Logos/AakashFoundationLogo.png',
+  logoUrl: '/Settings/Logos/IPSLogo.png',
+  secondaryLogoUrl: '/Settings/Logos/AakashFoundationLogo.png',
   showSecondaryLogo: true,
   logoText: 'INDIAN PUBLIC SCHOOL',
   logoSubText: 'AFFILIATED TO CBSE, NEW DELHI',

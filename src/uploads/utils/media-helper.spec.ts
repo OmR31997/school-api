@@ -90,6 +90,54 @@ describe('MediaHelper & Cloudinary Utilities', () => {
         'https://res.cloudinary.com/dnw7mgysa/image/upload/ips-education/assets/pdfs/brochure.pdf',
       );
     });
+
+    it('should expand relative media src/href paths in HTML while preserving local assets and page routes', () => {
+      const pagePayload = {
+        textContent:
+          '<div><a href="/about">About</a><img src="/assets/Settings/Home/Logo.png" /><a href="/pdfs/circular.pdf">Open</a><img src="/images/photo.jpg" /></div>',
+      };
+      const result = transformMediaPathsToFull(pagePayload);
+      expect(result.textContent).toContain('href="/about"');
+      expect(result.textContent).toContain('src="/assets/Settings/Home/Logo.png"');
+      expect(result.textContent).toContain(
+        'href="https://res.cloudinary.com/dnw7mgysa/image/upload/ips-education/assets/pdfs/circular.pdf"',
+      );
+      expect(result.textContent).toContain(
+        'src="https://res.cloudinary.com/dnw7mgysa/image/upload/f_auto,q_auto/ips-education/assets/images/photo.jpg"',
+      );
+    });
+
+    it('should expand relative media paths in view.url (Public Disclosure) while keeping page routes untouched', () => {
+      const disclosurePayload = {
+        items: [
+          {
+            title: 'Affiliation Certificate',
+            view: {
+              label: 'VIEW',
+              type: 'PDF',
+              url: '/pdfs/affiliation_cert.pdf',
+            },
+          },
+          {
+            title: 'External Portal',
+            view: {
+              label: 'OPEN',
+              type: 'LINK',
+              url: 'https://cbse.gov.in/portal',
+            },
+          },
+        ],
+        targetUrl: '/about',
+        linkUrl: '/mandatory-disclosure',
+      };
+      const result = transformMediaPathsToFull(disclosurePayload);
+      expect(result.items[0].view.url).toBe(
+        'https://res.cloudinary.com/dnw7mgysa/image/upload/ips-education/assets/pdfs/affiliation_cert.pdf',
+      );
+      expect(result.items[1].view.url).toBe('https://cbse.gov.in/portal');
+      expect(result.targetUrl).toBe('/about');
+      expect(result.linkUrl).toBe('/mandatory-disclosure');
+    });
   });
 
   describe('extractCloudinaryPublicId', () => {
