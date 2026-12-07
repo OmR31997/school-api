@@ -15,6 +15,17 @@ export interface HealthResponse {
   visitCount: number | null;
 }
 
+export interface VisitorSourceItem {
+  source: VisitorSource;
+  visitCount: number;
+  updatedAt: string | null;
+}
+
+export interface VisitorsSummaryResponse {
+  totalVisits: number;
+  sources: VisitorSourceItem[];
+}
+
 @Injectable()
 export class AppService {
   private readonly logger = new Logger(AppService.name);
@@ -65,6 +76,48 @@ export class AppService {
       message: 'Health 100% running!',
       source: validSource,
       visitCount,
+    };
+  }
+
+  async getVisitors(source?: string): Promise<VisitorsSummaryResponse> {
+    let targetSources: readonly VisitorSource[] = ALLOWED_VISITOR_SOURCES;
+
+    if (source !== undefined && source !== '') {
+      const validSource = this.normalizeAllowedSource(source);
+      if (!validSource) {
+        return { totalVisits: 0, sources: [] };
+      }
+      targetSources = [validSource];
+    }
+
+    const records = await this.visitorModel
+      .find({ source: { $in: [...targetSources] } })
+      .lean()
+      .exec();
+
+    const bySource = new Map<string, { visitCount?: number; updatedAt?: Date | string }>(
+      records.map((doc) => [doc.source, doc as { visitCount?: number; updatedAt?: Date | string }]),
+    );
+
+    const sources: VisitorSourceItem[] = targetSources.map((itemSource) => {
+      const record = bySource.get(itemSource);
+      const visitCount = typeof record?.visitCount === 'number' ? record.visitCount : 0;
+      const updatedAt = record?.updatedAt
+        ? new Date(record.updatedAt).toISOString()
+        : null;
+
+      return {
+        source: itemSource,
+        visitCount,
+        updatedAt,
+      };
+    });
+
+    const totalVisits = sources.reduce((sum, item) => sum + item.visitCount, 0);
+
+    return {
+      totalVisits,
+      sources,
     };
   }
 }
