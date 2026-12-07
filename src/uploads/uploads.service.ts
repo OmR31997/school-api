@@ -167,9 +167,17 @@ export class UploadsService {
     let resolvedEventType = eventType?.trim() || undefined;
     let galleryRecord: any = undefined;
 
+    const normalizedEventType = (eventType || '').trim().toLowerCase();
+    const preservedImageEventType =
+      normalizedEventType === GalleryEventType.STUDENT.toLowerCase()
+        ? GalleryEventType.STUDENT
+        : normalizedEventType === GalleryEventType.STAFF.toLowerCase()
+          ? GalleryEventType.STAFF
+          : undefined;
+
     if (shouldStoreOtherImage || shouldStoreExplicitAsset) {
       resolvedEventType = shouldStoreOtherImage
-        ? GalleryEventType.OTHERS
+        ? (preservedImageEventType ?? GalleryEventType.OTHERS)
         : this.inferGalleryEventTypeForNonImage(directory, eventType);
 
       const rawBaseName = (

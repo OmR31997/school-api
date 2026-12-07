@@ -365,6 +365,72 @@ describe('UploadsService & Extension-Based Cloudinary Folders', () => {
       expect(result.eventType).toBe('Others');
     });
 
+    it('preserves eventType Student and stores gallery record as Student when eventType is Student', async () => {
+      const galleryService = {
+        create: jest.fn().mockImplementation(async (payload) => ({
+          _id: 'gal-student-only-1',
+          ...payload,
+        })),
+      };
+      const serviceWithGallery = new UploadsService(
+        configService as any,
+        cloudinaryStrategy as any,
+        fileCompressorService as any,
+        galleryRepository as any,
+        cacheManager as any,
+        galleryService as any,
+      );
+
+      const studentPhoto = createMockFile(200 * 1024, 'image/jpeg', 'student_avatar.jpg');
+      const result: any = await serviceWithGallery.upload(studentPhoto, 'Student', undefined, 'Student', {
+        storeInGallery: true,
+      });
+
+      expect(galleryService.create).toHaveBeenCalledWith({
+        eventName: 'Student Avatar',
+        eventType: 'Student',
+        fileUrl: ['/images/student_avatar.jpg'],
+        isPublished: true,
+      });
+      expect(result.eventType).toBe('Student');
+      expect(result.galleryRecord).toEqual(
+        expect.objectContaining({ _id: 'gal-student-only-1', eventType: 'Student' }),
+      );
+    });
+
+    it('preserves eventType Staff and stores gallery record as Staff when eventType is Staff', async () => {
+      const galleryService = {
+        create: jest.fn().mockImplementation(async (payload) => ({
+          _id: 'gal-staff-only-1',
+          ...payload,
+        })),
+      };
+      const serviceWithGallery = new UploadsService(
+        configService as any,
+        cloudinaryStrategy as any,
+        fileCompressorService as any,
+        galleryRepository as any,
+        cacheManager as any,
+        galleryService as any,
+      );
+
+      const staffPhoto = createMockFile(200 * 1024, 'image/jpeg', 'staff_avatar.jpg');
+      const result: any = await serviceWithGallery.upload(staffPhoto, 'Staff', undefined, 'Staff', {
+        storeInGallery: true,
+      });
+
+      expect(galleryService.create).toHaveBeenCalledWith({
+        eventName: 'Staff Avatar',
+        eventType: 'Staff',
+        fileUrl: ['/images/staff_avatar.jpg'],
+        isPublished: true,
+      });
+      expect(result.eventType).toBe('Staff');
+      expect(result.galleryRecord).toEqual(
+        expect.objectContaining({ _id: 'gal-staff-only-1', eventType: 'Staff' }),
+      );
+    });
+
     it('does not auto-create an Others gallery record when upload originates from admin gallery page (source=gallery)', async () => {
       const galleryService = {
         create: jest.fn(),
