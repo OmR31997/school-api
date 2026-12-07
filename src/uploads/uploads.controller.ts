@@ -43,6 +43,7 @@ export class UploadsController {
         source: { type: 'string', nullable: true },
         fromGallery: { type: 'boolean', nullable: true },
         storeInGallery: { type: 'boolean', nullable: true },
+        isPublished: { type: 'boolean', nullable: true },
       },
     },
   })
@@ -65,6 +66,8 @@ export class UploadsController {
     @Query('fromGallery') queryFromGallery?: string,
     @Query('storeInGallery') queryStoreInGallery?: string,
     @Query('eventName') queryEventName?: string,
+    @Body('isPublished') isPublished?: string,
+    @Query('isPublished') queryIsPublished?: string,
   ) {
     const targetFolder = (folder || directory || queryFolder || '').trim();
     const targetEventType = (eventType || queryEventType || album || queryAlbum || '').trim() || undefined;
@@ -80,6 +83,13 @@ export class UploadsController {
           ? false
           : true;
     const explicitStoreInGallery = rawStoreFlag === 'true' || rawStoreFlag === '1';
+    const rawPublishedFlag = String(isPublished ?? queryIsPublished ?? '').trim().toLowerCase();
+    const resolvedIsPublished =
+      rawPublishedFlag === 'false' || rawPublishedFlag === '0'
+        ? false
+        : rawPublishedFlag === 'true' || rawPublishedFlag === '1'
+          ? true
+          : undefined;
 
     return this.uploadsService.upload(file, targetEventType, altText, targetFolder || undefined, {
       source: targetSource,
@@ -87,6 +97,7 @@ export class UploadsController {
       storeInGallery: shouldStoreInGallery,
       explicitStoreInGallery,
       eventName: targetEventName,
+      ...(resolvedIsPublished !== undefined ? { isPublished: resolvedIsPublished } : {}),
     });
   }
 

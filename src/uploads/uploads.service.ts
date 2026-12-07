@@ -27,6 +27,7 @@ export interface UploadOptions {
   storeInGallery?: boolean;
   explicitStoreInGallery?: boolean;
   eventName?: string;
+  isPublished?: boolean;
 }
 
 @Injectable()
@@ -194,7 +195,12 @@ export class UploadsService {
         eventName: resolvedEventName,
         eventType: resolvedEventType,
         fileUrl: [relativeUrl],
-        isPublished: true,
+        isPublished:
+          typeof options?.isPublished === 'boolean'
+            ? options.isPublished
+            : preservedImageEventType
+              ? false
+              : true,
       };
 
       try {

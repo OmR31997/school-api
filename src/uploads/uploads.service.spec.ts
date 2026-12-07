@@ -391,11 +391,16 @@ describe('UploadsService & Extension-Based Cloudinary Folders', () => {
         eventName: 'Rahul Sharma',
         eventType: 'Student',
         fileUrl: ['/images/student_avatar.jpg'],
-        isPublished: true,
+        isPublished: false,
       });
       expect(result.eventType).toBe('Student');
       expect(result.galleryRecord).toEqual(
-        expect.objectContaining({ _id: 'gal-student-only-1', eventType: 'Student', eventName: 'Rahul Sharma' }),
+        expect.objectContaining({
+          _id: 'gal-student-only-1',
+          eventType: 'Student',
+          eventName: 'Rahul Sharma',
+          isPublished: false,
+        }),
       );
     });
 
@@ -425,11 +430,16 @@ describe('UploadsService & Extension-Based Cloudinary Folders', () => {
         eventName: 'Priya Verma',
         eventType: 'Staff',
         fileUrl: ['/images/staff_avatar.jpg'],
-        isPublished: true,
+        isPublished: false,
       });
       expect(result.eventType).toBe('Staff');
       expect(result.galleryRecord).toEqual(
-        expect.objectContaining({ _id: 'gal-staff-only-1', eventType: 'Staff', eventName: 'Priya Verma' }),
+        expect.objectContaining({
+          _id: 'gal-staff-only-1',
+          eventType: 'Staff',
+          eventName: 'Priya Verma',
+          isPublished: false,
+        }),
       );
     });
 
