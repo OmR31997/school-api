@@ -99,7 +99,7 @@ async function main() {
     academic_partner: rawSettings.academic_partner || {},
     developer: rawSettings.developer || {
       name: 'EZ Softech',
-      url: 'https://ezsoftapp.in',
+      url: 'https://www.ezsofttech.in/',
       label: 'Crafted by',
       showBackendStatus: true,
     },
