@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Headers, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   AppService,
@@ -21,8 +21,11 @@ export class AppController {
     enum: ALLOWED_VISITOR_SOURCES,
     description: 'Allowed client URL to increment visitCount for',
   })
-  getHealth(@Query('source') source?: string): Promise<HealthResponse> {
-    return this.appService.getHealth(source);
+  getHealth(
+    @Query('source') source?: string,
+    @Headers('referer') referer?: string,
+  ): Promise<HealthResponse> {
+    return this.appService.getHealth(source, referer);
   }
 
   @Get('v1/visitors')

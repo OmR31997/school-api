@@ -99,6 +99,21 @@ describe('AppController', () => {
         visitCount: null,
       });
     });
+
+    it('should not increment when referer or source includes /admin', async () => {
+      const result = await appController.getHealth(
+        'https://indian-public-school.devs.surf',
+        'https://indian-public-school.devs.surf/admin/dashboard',
+      );
+
+      expect(mockVisitorModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        status: 'ok',
+        message: 'Health 100% running!',
+        source: null,
+        visitCount: null,
+      });
+    });
   });
 
   describe('getVisitors', () => {

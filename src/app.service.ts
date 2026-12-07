@@ -43,8 +43,15 @@ export class AppService {
       : null;
   }
 
-  async getHealth(source?: string): Promise<HealthResponse> {
-    const validSource = this.normalizeAllowedSource(source);
+  private isAdminContext(source?: string, referer?: string): boolean {
+    const rawSource = typeof source === 'string' ? source.toLowerCase() : '';
+    const rawReferer = typeof referer === 'string' ? referer.toLowerCase() : '';
+    return rawSource.includes('/admin') || rawReferer.includes('/admin');
+  }
+
+  async getHealth(source?: string, referer?: string): Promise<HealthResponse> {
+    const isAdmin = this.isAdminContext(source, referer);
+    const validSource = isAdmin ? null : this.normalizeAllowedSource(source);
     let visitCount: number | null = null;
 
     if (validSource) {
