@@ -64,9 +64,11 @@ export class UploadsController {
     @Query('source') querySource?: string,
     @Query('fromGallery') queryFromGallery?: string,
     @Query('storeInGallery') queryStoreInGallery?: string,
+    @Query('eventName') queryEventName?: string,
   ) {
     const targetFolder = (folder || directory || queryFolder || '').trim();
     const targetEventType = (eventType || queryEventType || album || queryAlbum || '').trim() || undefined;
+    const targetEventName = (eventName || queryEventName || '').trim() || undefined;
     const targetSource = (source || querySource || '').trim().toLowerCase() || undefined;
     const fromGalleryFlag = String(fromGallery || queryFromGallery || '').trim().toLowerCase();
     const isFromGallery = targetSource === 'gallery' || fromGalleryFlag === 'true' || fromGalleryFlag === '1';
@@ -84,7 +86,7 @@ export class UploadsController {
       fromGallery: isFromGallery,
       storeInGallery: shouldStoreInGallery,
       explicitStoreInGallery,
-      eventName: eventName?.trim() || undefined,
+      eventName: targetEventName,
     });
   }
 

@@ -384,17 +384,18 @@ describe('UploadsService & Extension-Based Cloudinary Folders', () => {
       const studentPhoto = createMockFile(200 * 1024, 'image/jpeg', 'student_avatar.jpg');
       const result: any = await serviceWithGallery.upload(studentPhoto, 'Student', undefined, 'Student', {
         storeInGallery: true,
+        eventName: 'Rahul Sharma',
       });
 
       expect(galleryService.create).toHaveBeenCalledWith({
-        eventName: 'Student Avatar',
+        eventName: 'Rahul Sharma',
         eventType: 'Student',
         fileUrl: ['/images/student_avatar.jpg'],
         isPublished: true,
       });
       expect(result.eventType).toBe('Student');
       expect(result.galleryRecord).toEqual(
-        expect.objectContaining({ _id: 'gal-student-only-1', eventType: 'Student' }),
+        expect.objectContaining({ _id: 'gal-student-only-1', eventType: 'Student', eventName: 'Rahul Sharma' }),
       );
     });
 
@@ -417,17 +418,18 @@ describe('UploadsService & Extension-Based Cloudinary Folders', () => {
       const staffPhoto = createMockFile(200 * 1024, 'image/jpeg', 'staff_avatar.jpg');
       const result: any = await serviceWithGallery.upload(staffPhoto, 'Staff', undefined, 'Staff', {
         storeInGallery: true,
+        eventName: 'Priya Verma',
       });
 
       expect(galleryService.create).toHaveBeenCalledWith({
-        eventName: 'Staff Avatar',
+        eventName: 'Priya Verma',
         eventType: 'Staff',
         fileUrl: ['/images/staff_avatar.jpg'],
         isPublished: true,
       });
       expect(result.eventType).toBe('Staff');
       expect(result.galleryRecord).toEqual(
-        expect.objectContaining({ _id: 'gal-staff-only-1', eventType: 'Staff' }),
+        expect.objectContaining({ _id: 'gal-staff-only-1', eventType: 'Staff', eventName: 'Priya Verma' }),
       );
     });
 
