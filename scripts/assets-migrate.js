@@ -1,7 +1,7 @@
-require('dotenv/config');
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
 const fs = require('fs');
-const path = require('path');
 const mongoose = require('mongoose');
 const { v2: cloudinary } = require('cloudinary');
 
@@ -43,18 +43,18 @@ cloudinary.config({
   api_secret: apiSecret,
 });
 
-const root = process.cwd();
+const root = path.resolve(__dirname, '..');
 const apiAssetsDir = path.join(root, 'public', 'assets');
 const webAssetsDir = path.resolve(root, '../school-app/public/assets');
-const cloudDatasourcePath = path.join(root, 'public', 'cloud-datasource.json');
-const nextDatasourcePath = path.resolve(root, '../../next-app/indian-public-school-app/public/cloud-datasource.json');
 
-const rawRootFolder = (process.env.CLOUDINARY_ROOT_FOLDER || 'ips-education/assets')
+const rawRootFolder = (process.env.CLOUDINARY_ROOT_FOLDER || '')
   .trim()
   .replace(/^\/+|\/+$/g, '');
-const assetsRootFolder = rawRootFolder.toLowerCase().endsWith('/assets')
-  ? rawRootFolder
-  : `${rawRootFolder}/assets`;
+const assetsRootFolder = !rawRootFolder
+  ? 'assets'
+  : rawRootFolder.toLowerCase().endsWith('/assets')
+    ? rawRootFolder
+    : `${rawRootFolder}/assets`;
 
 const IMAGE_EXTENSIONS = new Set([
   '.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg', '.bmp', '.ico', '.avif', '.tiff', '.tif', '.heic', '.heif', '.pdf',
@@ -75,7 +75,6 @@ const KNOWN_GALLERY_EVENT_TYPES = new Map(
     'Activities',
     'Hostel',
     'Arts',
-    'Infrastructure',
     'Celebration',
     'Academic',
     'Achievements',
@@ -83,7 +82,6 @@ const KNOWN_GALLERY_EVENT_TYPES = new Map(
     'Empowerment',
     'Partners',
     'Awareness',
-    'Banners',
     'General',
     'Student',
     'Staff',
@@ -99,7 +97,7 @@ const KNOWN_GALLERY_EVENT_TYPES = new Map(
 );
 
 const EXTENSION_DIRS = new Set(['images', 'pdfs', 'videos', 'audios', 'documents', 'others']);
-const IGNORED_FILENAMES = new Set(['.ds_store', 'thumbs.db', 'datasource.json', 'cloud-datasource.json']);
+const IGNORED_FILENAMES = new Set(['.ds_store', 'thumbs.db']);
 
 function collectFiles(dir) {
   if (!fs.existsSync(dir)) return [];
@@ -312,32 +310,6 @@ async function runQueue(tasks, concurrency = 5) {
   return results;
 }
 
-function replaceAssetUrls(obj, urlMap) {
-  if (!obj || typeof obj !== 'object') return obj;
-  if (Array.isArray(obj)) {
-    return obj.map((item) => replaceAssetUrls(item, urlMap));
-  }
-
-  const res = {};
-  for (const [key, val] of Object.entries(obj)) {
-    if (typeof val === 'string') {
-      let updatedVal = val;
-      for (const [localRef, cloudUrl] of urlMap.entries()) {
-        if (updatedVal === localRef || updatedVal === `/${localRef}`) {
-          updatedVal = cloudUrl;
-          break;
-        }
-      }
-      res[key] = updatedVal;
-    } else if (typeof val === 'object') {
-      res[key] = replaceAssetUrls(val, urlMap);
-    } else {
-      res[key] = val;
-    }
-  }
-  return res;
-}
-
 async function syncGalleryRecords(migratedAssets, dryRun) {
   if (migratedAssets.length === 0) {
     return { created: 0, existing: 0, skipped: 0 };
@@ -445,7 +417,6 @@ async function main() {
     return;
   }
 
-  const urlMap = new Map();
   const uploadedAssets = [];
   let uploadedCount = 0;
   let failedCount = 0;
@@ -462,8 +433,6 @@ async function main() {
     const tasks = assets.map((asset) => async () => {
       try {
         const cloudUrl = await uploadToCloudinary(asset.filePath, asset.relativePath);
-        urlMap.set(`assets/${asset.relativePath}`, cloudUrl);
-        urlMap.set(`/assets/${asset.relativePath}`, cloudUrl);
         uploadedAssets.push({ ...asset, cloudUrl });
         uploadedCount++;
         if (uploadedCount % 10 === 0 || uploadedCount === assets.length) {
@@ -481,23 +450,6 @@ async function main() {
   let dbSummary = { created: 0, existing: 0, skipped: 0 };
   if (!skipDb) {
     dbSummary = await syncGalleryRecords(uploadedAssets, isDryRun);
-  }
-
-  // Update legacy cloud-datasource.json if present
-  if (!isDryRun && fs.existsSync(cloudDatasourcePath)) {
-    try {
-      const datasource = JSON.parse(fs.readFileSync(cloudDatasourcePath, 'utf8'));
-      const updatedDatasource = replaceAssetUrls(datasource, urlMap);
-      fs.writeFileSync(cloudDatasourcePath, JSON.stringify(updatedDatasource, null, 2), 'utf8');
-      console.log(`[assets:migrate] Updated asset URLs in: ${cloudDatasourcePath}`);
-
-      if (fs.existsSync(path.dirname(nextDatasourcePath))) {
-        fs.writeFileSync(nextDatasourcePath, JSON.stringify(updatedDatasource, null, 2), 'utf8');
-        console.log(`[assets:migrate] Synced updated datasource to: ${nextDatasourcePath}`);
-      }
-    } catch (err) {
-      console.warn(`[assets:migrate] Warning updating datasource: ${err.message}`);
-    }
   }
 
   console.log('\n[assets:migrate] Migration Summary:');

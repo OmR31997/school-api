@@ -1,15 +1,14 @@
-require('dotenv/config');
-
 const fs = require('fs');
 const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
+
 const bcrypt = require('bcrypt');
 const mongoose = require('mongoose');
 
 const mongoUri =
   process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/indian-public-school';
 
-const rootDir = process.cwd();
-const datasourcePath = path.join(rootDir, 'public', 'cloud-datasource.json');
+const rootDir = path.resolve(__dirname, '..');
 const schoolsettingsPath = path.join(rootDir, 'public', 'collections', 'schoolsettings.json');
 const menuitemsPath = path.join(rootDir, 'public', 'collections', 'menuitems.json');
 const themesPath = path.join(rootDir, 'public', 'collections', 'themes.json');
@@ -29,9 +28,7 @@ const defaultMenuItems = [
 ];
 
 const defaultLogoSetting = {
-  logoUrl: '/Settings/Logos/IPSLogo.png',
-  secondaryLogoUrl: '/Settings/Logos/AakashFoundationLogo.png',
-  showSecondaryLogo: true,
+  logoUrl: '/images/1796286685424_ips_text_banner.png',
   logoText: 'INDIAN PUBLIC SCHOOL',
   logoSubText: 'AFFILIATED TO CBSE, NEW DELHI',
 };
@@ -109,9 +106,11 @@ async function ensureSchemaStructures(database) {
     {
       name: 'menuitems',
       indexes: [
+        { key: { publicId: 1 }, options: { unique: true, sparse: true } },
         { key: { menuId: 1 }, options: { unique: true } },
         { key: { parentId: 1 }, options: {} },
-        { key: { order: 1 }, options: {} },
+        { key: { level: 1 }, options: {} },
+        { key: { parentId: 1, level: 1, order: 1 }, options: {} },
       ],
     },
     {
@@ -125,6 +124,7 @@ async function ensureSchemaStructures(database) {
       name: 'news',
       indexes: [
         { key: { publicId: 1 }, options: { unique: true } },
+        { key: { status: 1 }, options: {} },
         { key: { createdAt: -1 }, options: {} },
       ],
     },
@@ -132,8 +132,9 @@ async function ensureSchemaStructures(database) {
       name: 'galleries',
       indexes: [
         { key: { publicId: 1 }, options: { unique: true, sparse: true } },
-        { key: { directory: 1 }, options: {} },
+        { key: { eventName: 1 }, options: {} },
         { key: { eventType: 1 }, options: {} },
+        { key: { isPublished: 1 }, options: {} },
       ],
     },
     {
@@ -174,6 +175,7 @@ async function ensureSchemaStructures(database) {
     {
       name: 'careerapplications',
       indexes: [
+        { key: { applicationNo: 1 }, options: { unique: true } },
         { key: { postId: 1 }, options: {} },
       ],
     },
@@ -182,13 +184,13 @@ async function ensureSchemaStructures(database) {
       indexes: [
         { key: { publicId: 1 }, options: { unique: true } },
         { key: { sectionKey: 1 }, options: { unique: true } },
+        { key: { order: 1 }, options: {} },
+        { key: { isPublished: 1 }, options: {} },
       ],
     },
     {
       name: 'publicdisclosureconfigs',
-      indexes: [
-        { key: { key: 1 }, options: { unique: true } },
-      ],
+      indexes: [],
     },
     {
       name: 'themes',
@@ -199,8 +201,15 @@ async function ensureSchemaStructures(database) {
     {
       name: 'notifications',
       indexes: [
-        { key: { publicId: 1 }, options: { unique: true } },
-        { key: { read: 1 }, options: {} },
+        { key: { type: 1 }, options: {} },
+        { key: { referenceId: 1 }, options: {} },
+        { key: { isRead: 1 }, options: {} },
+      ],
+    },
+    {
+      name: 'visitors',
+      indexes: [
+        { key: { source: 1 }, options: { unique: true } },
       ],
     },
   ];
@@ -279,30 +288,29 @@ async function main() {
 
     // 3. Seed Single School Setting (site_datasource)
     const settingsCol = database.collection('schoolsettings');
-    const targetPath = fs.existsSync(schoolsettingsPath) ? schoolsettingsPath : datasourcePath;
-    let datasource = {};
-    if (fs.existsSync(targetPath)) {
+    let schoolSettings = {};
+    if (fs.existsSync(schoolsettingsPath)) {
       try {
-        datasource = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
+        schoolSettings = JSON.parse(fs.readFileSync(schoolsettingsPath, 'utf8'));
       } catch (err) {
-        console.warn('[db:seed] Warning loading datasource:', err.message);
+        console.warn('[db:seed] Warning loading schoolsettings.json:', err.message);
       }
     }
 
-    if (!datasource.site_logo) {
-      datasource.site_logo = defaultLogoSetting;
+    if (!schoolSettings.site_logo) {
+      schoolSettings.site_logo = defaultLogoSetting;
     }
 
     await settingsCol.insertOne({
       key: 'site_datasource',
       category: 'Content',
-      value: datasource,
-      description: 'Home - Public Indian Public School website datasource',
+      value: schoolSettings,
+      description: 'Home - Public Indian Public School website settings',
       status: 'Active',
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    console.log('[db:seed] Core Site Datasource Seeded.');
+    console.log('[db:seed] Core School Settings Seeded.');
 
     // 4. Seed Core Menu Items navigation structure
     const menuCol = database.collection('menuitems');
